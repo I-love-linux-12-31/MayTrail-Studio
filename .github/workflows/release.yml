@@ -1,0 +1,86 @@
+# Сборка установщиков под целевые платформы при публикации релиза на GitHub.
+# Готовые файлы прикрепляются к релизу. Ручной запуск (Actions → Release → Run workflow)
+# собирает те же пакеты только как артефакты сборки — для проверки без релиза.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            platform: win
+            arch: x64
+          - name: Windows x86 (32 бита)
+            os: windows-latest
+            platform: win
+            arch: ia32
+          # Electron 22 не выпускается для 32-битного Linux, поэтому только x64.
+          - name: Linux x64
+            os: ubuntu-latest
+            platform: linux
+            arch: x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Тег релиза vX.Y.Z становится версией приложения и попадает в имена файлов.
+      - name: Set version from release tag
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+
+      - name: Typecheck and build
+        run: npm run build
+
+      - name: Package
+        shell: bash
+        run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: MayTrail-Studio-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+            release/*.tar.gz
+          if-no-files-found: error
+
+      - name: Attach installers to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          files=(release/*.exe release/*.AppImage release/*.deb release/*.tar.gz)
+          gh release upload "$TAG" "${files[@]}" --clobber
