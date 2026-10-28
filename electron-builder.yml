@@ -1,0 +1,50 @@
+# Конфигурация упаковки: https://www.electron.build/configuration
+appId: io.github.i-love-linux-12-31.maytrail-studio
+productName: MayTrail Studio
+copyright: Copyright © 2026 MayTrail Studio Team
+
+directories:
+  # Иконки (build/icon.ico, build/icon.png 512×512) кладутся сюда; без них используется иконка Electron.
+  buildResources: build
+  output: release
+
+# Интерфейс и основной процесс уже собраны electron-vite в out/.
+# Из node_modules в пакет попадают только production-зависимости (dependencies).
+files:
+  - out/**
+  - package.json
+
+# Нативный модуль SQLite нельзя загрузить из asar.
+asarUnpack:
+  - node_modules/better-sqlite3/**
+
+# Перед упаковкой нативные модули пересобираются под Electron и архитектуру цели (--x64 / --ia32).
+npmRebuild: true
+
+win:
+  target:
+    - target: nsis
+  artifactName: MayTrail-Studio-${version}-win-${arch}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MayTrail Studio
+
+linux:
+  target:
+    - AppImage
+    - deb
+    - tar.gz
+  category: Utility
+  # .desktop-файл называется по desktopName из package.json — так окно связывается с ярлыком.
+  syncDesktopName: true
+  maintainer: MayTrail Studio Team
+  synopsis: Разработка маршрутов «Майской прогулки»
+  artifactName: MayTrail-Studio-${version}-linux-${arch}.${ext}
+
+deb:
+  artifactName: maytrail-studio_${version}_${arch}.${ext}

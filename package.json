@@ -1,0 +1,55 @@
+{
+  "name": "maytrail-studio",
+  "productName": "MayTrail Studio",
+  "desktopName": "maytrail-studio.desktop",
+  "version": "0.1.0",
+  "description": "Приложение для разработки маршрутов «Майской прогулки»",
+  "license": "BSD-3-Clause",
+  "author": "MayTrail Studio Team",
+  "homepage": "https://github.com/I-love-linux-12-31/MayTrail-Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/I-love-linux-12-31/MayTrail-Studio.git"
+  },
+  "private": true,
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "build": "npm run typecheck && electron-vite build",
+    "preview": "electron-vite preview",
+    "dist:win:x64": "npm run build && electron-builder --win --x64",
+    "dist:win:ia32": "npm run build && electron-builder --win --ia32",
+    "dist:linux": "npm run build && electron-builder --linux --x64",
+    "dist:dir": "npm run build && electron-builder --dir"
+  },
+  "dependencies": {
+    "better-sqlite3": "9.6.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/leaflet": "^1.9.22",
+    "@types/node": "^24.19.2",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "22.3.27",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "leaflet": "1.9.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  },
+  "allowScripts": {
+    "better-sqlite3@9.6.0": true,
+    "electron@22.3.27": true,
+    "electron-winstaller": false
+  }
+}
