@@ -1,0 +1,17 @@
+# Зависимости
+node_modules/
+
+# Результаты сборки
+out/
+release/
+
+# Логи и служебные файлы
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Настройки IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
