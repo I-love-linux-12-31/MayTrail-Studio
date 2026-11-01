@@ -1,0 +1,4 @@
+; prebuild-install (better-sqlite3) скачивает бинарник под Electron, а не под системный Node.
+; Версия должна совпадать с devDependencies.electron в package.json.
+runtime = electron
+target = 22.3.27
