@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { IpcChannel, type AppInfo } from '@shared/ipc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
+import { registerGpxIpc } from './gpx/gpxIpc'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -86,6 +87,7 @@ if (!app.requestSingleInstanceLock()) {
 
     openDatabase()
     registerIpcHandlers()
+    registerGpxIpc()
     mainWindow = createMainWindow()
   })
 
