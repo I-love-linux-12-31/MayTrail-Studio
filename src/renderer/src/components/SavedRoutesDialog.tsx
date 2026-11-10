@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { MapRoute } from '@shared/ipc'
 import type { Route } from '@shared/model'
 
+const ROUTES_PER_PAGE = 8
+
 interface SavedRoutesDialogProps {
   onClose: () => void
   onOpen: (route: MapRoute) => void
@@ -10,11 +12,25 @@ interface SavedRoutesDialogProps {
 
 export function SavedRoutesDialog({ onClose, onOpen, onDelete }: SavedRoutesDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [routes, setRoutes] = useState<Route[] | null>(null)
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [deleteTarget, setDeleteTarget] = useState<Route | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const query = search.trim().toLowerCase()
+  const matchingRoutes = routes?.filter(route =>
+    route.name.toLowerCase().includes(query) || String(route.year) === query
+  ) ?? []
+  const pageCount = Math.max(1, Math.ceil(matchingRoutes.length / ROUTES_PER_PAGE))
+  const currentPage = Math.min(page, pageCount)
+  const first = (currentPage - 1) * ROUTES_PER_PAGE
+  const visibleRoutes = matchingRoutes.slice(first, first + ROUTES_PER_PAGE)
+  const canSearch = deleteTarget === null && routes !== null && routes.length > 0
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -31,8 +47,14 @@ export function SavedRoutesDialog({ onClose, onOpen, onDelete }: SavedRoutesDial
   }, [])
 
   useEffect(() => {
-    closeButtonRef.current?.focus()
-  }, [deleteTarget])
+    const target = canSearch ? searchRef.current : closeButtonRef.current
+    target?.focus()
+  }, [canSearch])
+
+  function changePage(next: number): void {
+    setPage(next)
+    bodyRef.current?.scrollTo(0, 0)
+  }
 
   async function openRoute(id: number): Promise<void> {
     setBusy(true)
@@ -85,7 +107,22 @@ export function SavedRoutesDialog({ onClose, onOpen, onDelete }: SavedRoutesDial
       <div id="saved-routes-title" className="modal__header">
         {deleteTarget ? 'Удалить маршрут?' : 'Сохранённые маршруты'}
       </div>
-      <div className="modal__body">
+      {canSearch && (
+        <label className="routes-dialog__search">
+          Поиск по названию или году
+          <input
+            ref={searchRef}
+            type="search"
+            value={search}
+            disabled={busy}
+            onChange={event => {
+              setSearch(event.target.value)
+              changePage(1)
+            }}
+          />
+        </label>
+      )}
+      <div ref={bodyRef} className="modal__body">
         {deleteTarget ? (
           <p className="routes-dialog__message">
             Удалить «{deleteTarget.name}» ({deleteTarget.year}, № {deleteTarget.id}) и все его варианты?
@@ -94,9 +131,11 @@ export function SavedRoutesDialog({ onClose, onOpen, onDelete }: SavedRoutesDial
           error === null && <p className="routes-dialog__message" role="status">Загрузка маршрутов…</p>
         ) : routes.length === 0 ? (
           <p className="routes-dialog__message">Сохранённых маршрутов пока нет. Добавьте маршрут через «Импорт GPX…».</p>
+        ) : visibleRoutes.length === 0 ? (
+          <p className="routes-dialog__message" role="status">По этому запросу маршруты не найдены.</p>
         ) : (
           <ul className="saved-routes">
-            {routes.map(route => (
+            {visibleRoutes.map(route => (
               <li key={route.id} className="saved-routes__row">
                 <div className="saved-routes__info">
                   <strong>{route.name}</strong>
@@ -130,6 +169,29 @@ export function SavedRoutesDialog({ onClose, onOpen, onDelete }: SavedRoutesDial
         {error !== null && <div className="modal-error" role="alert">{error}</div>}
       </div>
       <div className="modal__footer">
+        {canSearch && pageCount > 1 && (
+          <nav className="routes-dialog__pagination" aria-label="Страницы списка маршрутов">
+            <button
+              type="button"
+              className="btn"
+              aria-label="Предыдущая страница"
+              disabled={busy || currentPage === 1}
+              onClick={() => changePage(currentPage - 1)}
+            >
+              Назад
+            </button>
+            <span role="status">Страница {currentPage} из {pageCount}</span>
+            <button
+              type="button"
+              className="btn"
+              aria-label="Следующая страница"
+              disabled={busy || currentPage === pageCount}
+              onClick={() => changePage(currentPage + 1)}
+            >
+              Далее
+            </button>
+          </nav>
+        )}
         <button ref={closeButtonRef} type="button" className="btn" disabled={busy} onClick={close}>
           {deleteTarget ? 'Отмена' : 'Закрыть'}
         </button>
