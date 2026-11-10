@@ -1,12 +1,15 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { LineString } from './model'
+import type { LineString, Route } from './model'
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
   GpxPickFiles: 'gpx:pick-files',
-  GpxImportFiles: 'gpx:import-files'
+  GpxImportFiles: 'gpx:import-files',
+  RoutesList: 'routes:list',
+  RoutesTrack: 'routes:track',
+  RoutesExport: 'routes:export'
 } as const
 
 export interface AppInfo {
@@ -63,6 +66,23 @@ export interface GpxImportReport {
   skippedRoutes: number
 }
 
+// --- Список маршрутов и экспорт (ФТ-09 показ архива, ФТ-11) ------------------
+
+/** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
+export interface RouteTrack {
+  routeId: number
+  /** null — у маршрута нет ни одного участка. */
+  geometry: LineString | null
+}
+
+/** Формат экспорта маршрута (ФТ-11): GPX, KML или KMZ. */
+export type RouteExportFormat = 'gpx' | 'kml' | 'kmz'
+
+/** Результат экспорта: путь записанного файла; null — выбор места отменён. */
+export interface RouteExportResult {
+  path: string | null
+}
+
 /** API, который preload публикует в `window.maytrail`. */
 export interface MayTrailApi {
   getAppInfo(): Promise<AppInfo>
@@ -70,4 +90,13 @@ export interface MayTrailApi {
   pickGpxFiles(): Promise<GpxPickedFile[] | null>
   /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
   importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
+  /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
+  listRoutes(): Promise<Route[]>
+  /** Геометрия одного маршрута для показа на карте. */
+  getRouteTrack(routeId: number): Promise<RouteTrack>
+  /**
+   * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,
+   * формат определяется по расширению выбранного имени файла.
+   */
+  exportRoute(routeId: number): Promise<RouteExportResult>
 }
