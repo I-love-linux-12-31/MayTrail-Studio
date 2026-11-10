@@ -9,7 +9,7 @@ import type {
   SurfaceSource
 } from '@shared/model'
 import { openDatabase } from '../database'
-import { bboxOf, parseLineString, stringifyLineString, toBoolean, toInteger, type Bbox } from './helpers'
+import { bboxOf, parseLineString, polylineLengthM, stringifyLineString, toBoolean, toInteger, type Bbox } from './helpers'
 
 // Доступ к маршруту и его составным частям: узлы, участки, фрагменты покрытия.
 // Схема: route 1—* node, route 1—* segment, segment 1—* segment_surface.
@@ -134,11 +134,31 @@ export function createNode(routeId: number, lat: number, lng: number): Node {
   return mapNode(row)
 }
 
-/** Перемещение узла (ФТ-03): меняет координату, прилегающие участки правятся отдельно. */
+/** Перемещает узел и концы связанных участков в одной транзакции (ФТ-03). */
 export function moveNode(id: number, lat: number, lng: number): Node | undefined {
-  openDatabase().prepare('UPDATE node SET lat = ?, lng = ? WHERE id = ?').run(lat, lng, id)
-  const row = openDatabase().prepare('SELECT * FROM node WHERE id = ?').get(id) as NodeRow | undefined
-  return row ? mapNode(row) : undefined
+  const db = openDatabase()
+  return db.transaction(() => {
+    const row = db
+      .prepare('UPDATE node SET lat = ?, lng = ? WHERE id = ? RETURNING *')
+      .get(lat, lng, id) as NodeRow | undefined
+    if (!row) return undefined
+
+    const segments = db
+      .prepare('SELECT * FROM segment WHERE start_node_id = ? OR end_node_id = ?')
+      .all(id, id) as SegmentRow[]
+    for (const segmentRow of segments) {
+      const segment = mapSegment(segmentRow)
+      const { coordinates } = segment.geometry
+      if (segment.startNodeId === id) coordinates[0] = [lng, lat]
+      if (segment.endNodeId === id) coordinates[coordinates.length - 1] = [lng, lat]
+
+      updateSegment(segment.id, {
+        geometry: segment.geometry,
+        lengthM: segment.lengthM === null ? null : polylineLengthM(coordinates)
+      })
+    }
+    return mapNode(row)
+  })()
 }
 
 /** Удаляет узел; каскадно удаляются участки, ссылающиеся на него. */
