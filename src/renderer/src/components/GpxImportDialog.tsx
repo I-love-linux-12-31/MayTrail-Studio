@@ -88,7 +88,7 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
           ) : (
             <ImportReportView report={report} />
           )}
-          {error !== null && <div className="import-error">{error}</div>}
+          {error !== null && <div className="modal-error">{error}</div>}
         </div>
         <div className="modal__footer">
           {report === null ? (

@@ -1,12 +1,15 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { LineString } from './model'
+import type { LineString, Position, Route } from './model'
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
   GpxPickFiles: 'gpx:pick-files',
-  GpxImportFiles: 'gpx:import-files'
+  GpxImportFiles: 'gpx:import-files',
+  ListRoutes: 'routes:list',
+  LoadRoute: 'routes:load',
+  DeleteRoute: 'routes:delete'
 } as const
 
 export interface AppInfo {
@@ -63,6 +66,10 @@ export interface GpxImportReport {
   skippedRoutes: number
 }
 
+export interface MapRoute extends Pick<Route, 'id' | 'name' | 'year'> {
+  lines: Position[][]
+}
+
 /** API, который preload публикует в `window.maytrail`. */
 export interface MayTrailApi {
   getAppInfo(): Promise<AppInfo>
@@ -70,4 +77,7 @@ export interface MayTrailApi {
   pickGpxFiles(): Promise<GpxPickedFile[] | null>
   /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
   importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
+  listRoutes(): Promise<Route[]>
+  loadRoute(id: number): Promise<MapRoute>
+  deleteRoute(id: number): Promise<void>
 }
