@@ -9,7 +9,10 @@ const api: MayTrailApi = {
   importGpxFiles: (paths, year) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year }),
   listRoutes: () => ipcRenderer.invoke(IpcChannel.RoutesList),
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
-  exportRoute: routeId => ipcRenderer.invoke(IpcChannel.RoutesExport, { routeId })
+  exportRoute: routeId => ipcRenderer.invoke(IpcChannel.RoutesExport, { routeId }),
+  getTile: (layer, z, x, y) => ipcRenderer.invoke(IpcChannel.TilesGet, { layer, z, x, y }),
+  getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
+  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch)
 }
 
 contextBridge.exposeInMainWorld('maytrail', api)

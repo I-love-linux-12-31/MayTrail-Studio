@@ -137,6 +137,12 @@ const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (layer, z, x, y)
   );
   CREATE INDEX idx_tile_accessed ON tile (accessed_at);
+  `,
+  // --- Версия 2: ключ Tiles API Яндекс.Карт (ФТ-01) ----------------------------
+  // Бесплатный ключ выдаётся в Кабинете разработчика Яндекса; без него
+  // официальный слой «Яндекс (схема)» не отдаёт тайлы.
+  `
+  ALTER TABLE settings ADD COLUMN yandex_api_key TEXT NOT NULL DEFAULT '';
   `
 ]
 

@@ -1,7 +1,7 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { LineString, Route } from './model'
+import type { LineString, Route, Settings, TileLayer } from './model'
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
@@ -9,7 +9,10 @@ export const IpcChannel = {
   GpxImportFiles: 'gpx:import-files',
   RoutesList: 'routes:list',
   RoutesTrack: 'routes:track',
-  RoutesExport: 'routes:export'
+  RoutesExport: 'routes:export',
+  TilesGet: 'tiles:get',
+  SettingsGet: 'settings:get',
+  SettingsUpdate: 'settings:update'
 } as const
 
 export interface AppInfo {
@@ -83,6 +86,18 @@ export interface RouteExportResult {
   path: string | null
 }
 
+// --- Подложки карты (ФТ-01, ФТ-15) -------------------------------------------
+
+/**
+ * Ответ на запрос тайла: байты и формат (из кэша или из сети) либо причина
+ * отсутствия. miss — тайла нет ни в кэше, ни у провайдера (офлайн, за
+ * пределами покрытия): показывается серая заглушка «нет в кэше» (5.3 ТЗ);
+ * network — сбой слоя, сигнал для переключения на OpenStreetMap.
+ */
+export type TileResult =
+  | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
+  | { ok: false; reason: 'miss' | 'network' }
+
 /** API, который preload публикует в `window.maytrail`. */
 export interface MayTrailApi {
   getAppInfo(): Promise<AppInfo>
@@ -99,4 +114,10 @@ export interface MayTrailApi {
    * формат определяется по расширению выбранного имени файла.
    */
   exportRoute(routeId: number): Promise<RouteExportResult>
+  /** Тайл подложки: кэш на диске, при промахе — загрузка и запись в кэш. */
+  getTile(layer: TileLayer, z: number, x: number, y: number): Promise<TileResult>
+  /** Настройки приложения (единственная строка в базе). */
+  getSettings(): Promise<Settings>
+  /** Частичное обновление настроек (набор полей ограничен в основном процессе). */
+  updateSettings(patch: Partial<Settings>): Promise<Settings>
 }

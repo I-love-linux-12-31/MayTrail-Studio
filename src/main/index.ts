@@ -4,6 +4,8 @@ import { IpcChannel, type AppInfo } from '@shared/ipc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
 import { registerRoutesIpc } from './routesIpc'
+import { registerSettingsIpc } from './settingsIpc'
+import { registerTilesIpc } from './tiles/tilesIpc'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -90,6 +92,8 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers()
     registerGpxIpc()
     registerRoutesIpc()
+    registerSettingsIpc()
+    registerTilesIpc()
     mainWindow = createMainWindow()
   })
 

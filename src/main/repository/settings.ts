@@ -16,6 +16,7 @@ interface SettingsRow {
   district_max_lat: number
   district_max_lng: number
   tile_cache_limit_mb: number
+  yandex_api_key: string
   password_hash: string | null
   password_salt: string | null
 }
@@ -34,6 +35,7 @@ const COLUMN_BY_FIELD: Record<SettingsField, string> = {
   districtMaxLat: 'district_max_lat',
   districtMaxLng: 'district_max_lng',
   tileCacheLimitMb: 'tile_cache_limit_mb',
+  yandexApiKey: 'yandex_api_key',
   passwordHash: 'password_hash',
   passwordSalt: 'password_salt'
 }
@@ -52,6 +54,7 @@ function mapSettings(row: SettingsRow): Settings {
     districtMaxLat: row.district_max_lat,
     districtMaxLng: row.district_max_lng,
     tileCacheLimitMb: row.tile_cache_limit_mb,
+    yandexApiKey: row.yandex_api_key,
     passwordHash: row.password_hash,
     passwordSalt: row.password_salt
   }
