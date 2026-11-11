@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { IpcChannel, type AppInfo } from '@shared/ipc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
+import { registerRoutesIpc } from './routesIpc'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -88,6 +89,7 @@ if (!app.requestSingleInstanceLock()) {
     openDatabase()
     registerIpcHandlers()
     registerGpxIpc()
+    registerRoutesIpc()
     mainWindow = createMainWindow()
   })
 
