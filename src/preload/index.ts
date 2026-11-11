@@ -11,6 +11,8 @@ const api: MayTrailApi = {
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
   exportRoute: routeId => ipcRenderer.invoke(IpcChannel.RoutesExport, { routeId }),
   getTile: (layer, z, x, y) => ipcRenderer.invoke(IpcChannel.TilesGet, { layer, z, x, y }),
+  getTileCacheStats: () => ipcRenderer.invoke(IpcChannel.TilesCacheStats),
+  clearTileCache: layer => ipcRenderer.invoke(IpcChannel.TilesCacheClear, { layer }),
   getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
   updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch)
 }

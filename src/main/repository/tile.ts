@@ -71,3 +71,27 @@ export function totalTileBytes(): number {
   }
   return row.total
 }
+
+/** Статистика одного слоя кэша: число тайлов и суммарный объём (ФТ-15). */
+export interface TileStatsRow {
+  layer: TileLayer
+  tiles: number
+  bytes: number
+}
+
+/** Статистика кэша по слоям — для показа в настройках (ФТ-15). */
+export function tileStatsByLayer(): TileStatsRow[] {
+  const rows = openDatabase()
+    .prepare(
+      'SELECT layer, COUNT(*) AS tiles, COALESCE(SUM(size_bytes), 0) AS bytes FROM tile GROUP BY layer'
+    )
+    .all() as { layer: string; tiles: number; bytes: number }[]
+  return rows.map((row) => ({ layer: row.layer as TileLayer, tiles: row.tiles, bytes: row.bytes }))
+}
+
+/** Полная очистка метаданных кэша; файлы удаляет diskCache (ФТ-15). */
+export function clearTiles(layer?: TileLayer): void {
+  const db = openDatabase()
+  if (layer === undefined) db.prepare('DELETE FROM tile').run()
+  else db.prepare('DELETE FROM tile WHERE layer = ?').run(layer)
+}

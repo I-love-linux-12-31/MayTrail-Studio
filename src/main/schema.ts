@@ -143,6 +143,18 @@ const MIGRATIONS: readonly string[] = [
   // официальный слой «Яндекс (схема)» не отдаёт тайлы.
   `
   ALTER TABLE settings ADD COLUMN yandex_api_key TEXT NOT NULL DEFAULT '';
+  `,
+  // --- Версия 3: слой «Яндекс (схема)» отключён, настройка фолбэка, лимит 2 ГБ --
+  // Ключ Tiles API больше не нужен ни одному слою, метаданные его тайлов
+  // вычищаем (файлы удалит «Очистить весь кэш» в настройках). Фолбэк на OSM
+  // (5.3 ТЗ) становится опциональным (по умолчанию включён). Лимит кэша
+  // поднимаем со старого дефолта 512 МБ до 2048 МБ: настройки без интерфейса
+  // значение менять было нельзя, поэтому 512 здесь — только прежний дефолт.
+  `
+  ALTER TABLE settings DROP COLUMN yandex_api_key;
+  DELETE FROM tile WHERE layer = 'yandex_map';
+  ALTER TABLE settings ADD COLUMN auto_fallback_osm INTEGER NOT NULL DEFAULT 1;
+  UPDATE settings SET tile_cache_limit_mb = 2048 WHERE tile_cache_limit_mb = 512;
   `
 ]
 

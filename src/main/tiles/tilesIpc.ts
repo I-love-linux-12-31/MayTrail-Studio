@@ -3,8 +3,10 @@
 // Uint8Array), сетевых запросов из интерфейса нет вовсе (ТЗ, Р-9).
 
 import { ipcMain } from 'electron'
-import { IpcChannel, type TileResult } from '@shared/ipc'
+import { IpcChannel, type TileCacheStats, type TileResult } from '@shared/ipc'
 import { TILE_LAYERS, type TileLayer } from '@shared/model'
+import { diskCacheStore } from './diskCache'
+import { tileStatsByLayer } from '../repository/tile'
 import type { TileRequest } from './provider'
 import { getTile } from './tileService'
 
@@ -15,6 +17,34 @@ export function registerTilesIpc(): void {
   ipcMain.handle(IpcChannel.TilesGet, async (_event, request: unknown): Promise<TileResult> => {
     return getTile(parseTileRequest(request))
   })
+
+  ipcMain.handle(IpcChannel.TilesCacheStats, async (): Promise<TileCacheStats> => {
+    const sources = tileStatsByLayer()
+    let totalTiles = 0
+    let totalBytes = 0
+    for (const source of sources) {
+      totalTiles += source.tiles
+      totalBytes += source.bytes
+    }
+    return { sources, totalTiles, totalBytes }
+  })
+
+  ipcMain.handle(IpcChannel.TilesCacheClear, (_event, request: unknown): Promise<void> => {
+    return diskCacheStore.clear(parseCacheClearRequest(request))
+  })
+}
+
+/** Слой для очистки; {layer} без значения — очистить весь кэш. */
+function parseCacheClearRequest(request: unknown): TileLayer | undefined {
+  if (typeof request !== 'object' || request === null) {
+    throw new Error('Некорректный запрос очистки кэша')
+  }
+  const layer = (request as { layer?: unknown }).layer
+  if (layer === undefined || layer === null) return undefined
+  if (typeof layer !== 'string' || !TILE_LAYERS.includes(layer as TileLayer)) {
+    throw new Error(`Неизвестный слой подложки: ${String(layer)}`)
+  }
+  return layer as TileLayer
 }
 
 function parseTileRequest(request: unknown): TileRequest {

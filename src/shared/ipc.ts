@@ -11,6 +11,8 @@ export const IpcChannel = {
   RoutesTrack: 'routes:track',
   RoutesExport: 'routes:export',
   TilesGet: 'tiles:get',
+  TilesCacheStats: 'tiles:cache-stats',
+  TilesCacheClear: 'tiles:cache-clear',
   SettingsGet: 'settings:get',
   SettingsUpdate: 'settings:update'
 } as const
@@ -98,6 +100,22 @@ export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
   | { ok: false; reason: 'miss' | 'network' }
 
+/** Статистика кэша одного слоя подложки (ФТ-15). */
+export interface TileLayerStats {
+  layer: TileLayer
+  /** Число тайлов слоя в кэше. */
+  tiles: number
+  /** Суммарный объём файлов слоя, байты. */
+  bytes: number
+}
+
+/** Статистика кэша по слоям с итогом — для настроек (ФТ-15). */
+export interface TileCacheStats {
+  sources: TileLayerStats[]
+  totalTiles: number
+  totalBytes: number
+}
+
 /** API, который preload публикует в `window.maytrail`. */
 export interface MayTrailApi {
   getAppInfo(): Promise<AppInfo>
@@ -116,6 +134,10 @@ export interface MayTrailApi {
   exportRoute(routeId: number): Promise<RouteExportResult>
   /** Тайл подложки: кэш на диске, при промахе — загрузка и запись в кэш. */
   getTile(layer: TileLayer, z: number, x: number, y: number): Promise<TileResult>
+  /** Статистика кэша тайлов по слоям — для настроек (ФТ-15). */
+  getTileCacheStats(): Promise<TileCacheStats>
+  /** Очищает кэш тайлов слоя; без слоя — весь кэш (включая остатки отключённых слоёв). */
+  clearTileCache(layer?: TileLayer): Promise<void>
   /** Настройки приложения (единственная строка в базе). */
   getSettings(): Promise<Settings>
   /** Частичное обновление настроек (набор полей ограничен в основном процессе). */

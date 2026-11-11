@@ -7,10 +7,10 @@
 import { app } from 'electron'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { TILE_LAYERS, type Tile as TileRow } from '@shared/model'
+import { TILE_LAYERS, type Tile as TileRow, type TileLayer } from '@shared/model'
 import { tileLayerDef } from '@shared/tileLayers'
 import { getSettings } from '../repository/settings'
-import { deleteTile, getTile as getTileRow, listTilesForEviction, putTile, touchTile, totalTileBytes } from '../repository/tile'
+import { clearTiles, deleteTile, getTile as getTileRow, listTilesForEviction, putTile, touchTile, totalTileBytes } from '../repository/tile'
 import type { TilePayload, TileProvider, TileRequest } from './provider'
 
 /** Сколько кандидатов на вытеснение брать из базы за одну итерацию. */
@@ -65,10 +65,10 @@ async function storeTile(request: TileRequest, payload: TilePayload): Promise<vo
 /**
  * Держит суммарный объём кэша в пределах tile_cache_limit_mb: удаляет самые
  * давно использованные тайлы (файл и строку). protect — только что записанный
- * тайл, его не трогаем, даже если он сам больше лимита. Лимит 0 и меньше —
- * кэш не ограничен (настройка ещё без интерфейса, см. ФТ-12).
+ * тайл (null при вытеснении из настроек), его не трогаем, даже если он сам
+ * больше лимита. Лимит 0 и меньше — кэш не ограничен (ФТ-15).
  */
-async function enforceLimit(protect: TileRequest): Promise<void> {
+async function enforceLimit(protect: TileRequest | null): Promise<void> {
   const limitBytes = getSettings().tileCacheLimitMb * 1024 * 1024
   if (limitBytes <= 0) return
 
@@ -79,7 +79,7 @@ async function enforceLimit(protect: TileRequest): Promise<void> {
 
     let freed = 0
     for (const victim of victims) {
-      if (isSameTile(victim, protect)) continue
+      if (protect !== null && isSameTile(victim, protect)) continue
       await rm(tilePath(victim.layer, victim.z, victim.x, victim.y, victim.ext), { force: true })
       deleteTile(victim.layer, victim.z, victim.x, victim.y)
       freed += victim.sizeBytes
@@ -88,6 +88,23 @@ async function enforceLimit(protect: TileRequest): Promise<void> {
     if (freed === 0) break
     total -= freed
   }
+}
+
+/**
+ * Очистка кэша (ФТ-15): файлы слоя (без слоя — весь кэш, включая остатки
+ * отключённых слоёв) и метаданные в базе. Используется из настроек.
+ */
+async function clearTileCache(layer?: TileLayer): Promise<void> {
+  await rm(layer === undefined ? cacheRoot() : join(cacheRoot(), layer), {
+    force: true,
+    recursive: true
+  })
+  clearTiles(layer)
+}
+
+/** Вытеснение по лимиту без защиты тайла — вызывается после смены лимита в настройках. */
+export function enforceCacheLimit(): Promise<void> {
+  return enforceLimit(null)
 }
 
 /** Часть кэша, видимая TileService как обычный провайдер (только чтение). */
@@ -99,5 +116,6 @@ export const diskTileCache: TileProvider = {
 
 export const diskCacheStore = {
   store: storeTile,
-  enforceLimit
+  enforceLimit,
+  clear: clearTileCache
 }

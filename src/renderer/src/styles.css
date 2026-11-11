@@ -136,11 +136,16 @@ body {
   font-size: 12px;
 }
 
-/* Кнопки и временный диалог импорта GPX: проверка функционала (ФТ-09),
-   внешний вид не согласован и будет заменён при разработке интерфейса. */
+/* Кнопки и временные диалоги (импорт GPX, настройки): проверка функционала
+   (ФТ-09, ФТ-12, ФТ-13, ФТ-15), внешний вид не согласован и будет заменён
+   при разработке интерфейса. */
+
+.app__settings {
+  margin-left: auto;
+  align-self: center;
+}
 
 .app__import {
-  margin-left: auto;
   align-self: center;
 }
 
@@ -281,5 +286,51 @@ body {
 .import-report__note {
   padding-top: 2px;
   color: #59636e;
+  font-size: 12px;
+}
+
+/* Диалог настроек: лимит и статистика кэша подложек (ФТ-15). */
+
+.settings-hint {
+  margin: 0 0 12px;
+  color: #59636e;
+  font-size: 12px;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+
+.settings-cache__title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #59636e;
+}
+
+.settings-stats {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.settings-stats td {
+  padding: 6px 8px;
+  border-top: 1px solid #eaeef2;
+}
+
+.settings-stats__total td {
+  font-weight: 600;
+}
+
+.settings-stats__action {
+  text-align: right;
+}
+
+.settings-stats .btn {
+  padding: 3px 10px;
   font-size: 12px;
 }

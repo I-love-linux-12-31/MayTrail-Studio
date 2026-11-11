@@ -64,7 +64,8 @@ runMigrations(db)
 | `snap_tolerance_m` | REAL | допуск привязки к тропам, м (по умолч. 25) |
 | `align_tolerance_m` | REAL | допуск выравнивания архива, м (по умолч. 30) |
 | `district_min_lat` … `district_max_lng` | REAL | границы района для выгрузки OSM |
-| `tile_cache_limit_mb` | INTEGER | лимит кэша подложек, МБ |
+| `tile_cache_limit_mb` | INTEGER | лимит кэша подложек, МБ (по умолч. 2048 = 2 ГБ; 0 — без ограничения) |
+| `auto_fallback_osm` | INTEGER 0/1 | авто-переключение на OSM при недоступности подложки (5.3 ТЗ; по умолч. 1) |
 | `password_hash`, `password_salt` | TEXT | пароль входа (ФТ-12), `NULL` — без пароля |
 
 ### `route` — маршрут
@@ -233,9 +234,9 @@ settings 1 строка; osm_meta 1 строка
 
 Ключевые детали реализации:
 
-- **Маппинг.** При чтении: `is_archive`/`do_not_snap` → `boolean`, `geometry`/`tags`
-  → `JSON.parse`, перечисления проверяются `CHECK`-ом на уровне базы. При записи —
-  обратно.
+- **Маппинг.** При чтении: `is_archive`/`do_not_snap`/`auto_fallback_osm` → `boolean`,
+  `geometry`/`tags` → `JSON.parse`, перечисления проверяются `CHECK`-ом на уровне
+  базы. При записи — обратно.
 - **RTree вручную.** При вставке/обновлении участка или osm-объекта bbox считается
   из GeoJSON (`bboxOf`) и записывается в `*_rtree`; при удалении — удаляется из
   `*_rtree` вместе со строкой. `deleteRoute`/`deleteNode` перед каскадным удалением

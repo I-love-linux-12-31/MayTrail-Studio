@@ -20,11 +20,6 @@ export interface TileLayerDef {
   ext: 'png' | 'jpg'
   minZoom: number
   maxZoom: number
-  /**
-   * Слою нужен API-ключ (подставляется в {apikey} шаблона из настроек).
-   * Без ключа запросы не выполняются — тайлы «нет в кэше».
-   */
-  apiKeyRequired?: boolean
   /** Источник данных в углу карты (Leaflet attribution). */
   attribution: string
 }
@@ -65,23 +60,6 @@ export const TILE_LAYER_DEFS: readonly TileLayerDef[] = [
     minZoom: 0,
     maxZoom: 20,
     attribution: '&copy; Яндекс.Карты'
-  },
-  {
-    // Официальный Tiles API Яндекс.Карт (бесплатный тариф, до 30 RPS): только
-    // слой «схема», спутник и гибрид им не предоставляются. web_mercator —
-    // чтобы совпадать с EPSG:3857 остальных слоёв (по умолчанию API отдаёт
-    // эллиптический Меркатор).
-    id: 'yandex_map',
-    title: 'Яндекс (схема)',
-    projection: 'EPSG:3857',
-    urlTemplate:
-      'https://tiles.api-maps.yandex.ru/v1/tiles/?apikey={apikey}&lang=ru_RU&projection=web_mercator&l=map&z={z}&x={x}&y={y}',
-    subdomains: [],
-    ext: 'png',
-    minZoom: 0,
-    maxZoom: 20,
-    apiKeyRequired: true,
-    attribution: '&copy; <a href="https://yandex.ru/maps">Яндекс.Карты</a>'
   }
 ]
 

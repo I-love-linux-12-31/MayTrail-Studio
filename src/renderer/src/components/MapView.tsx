@@ -23,6 +23,8 @@ export interface MapOverlay {
 interface MapViewProps {
   /** Импортированные архивные треки; при смене списка карта подстраивается под них. */
   overlays: MapOverlay[]
+  /** Переключаться на OSM, когда подложка стабильно не отвечает (5.3 ТЗ, настройка). */
+  autoFallbackOsm: boolean
 }
 
 /** Вид карты (центр и зум), переносимый при пересоздании из-за смены проекции. */
@@ -31,7 +33,7 @@ interface MapViewState {
   zoom: number
 }
 
-export function MapView({ overlays }: MapViewProps) {
+export function MapView({ overlays, autoFallbackOsm }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<MapViewState | null>(null)
   // Актуальная карта в обход React-state: в одном коммите effects видят старый
@@ -90,8 +92,12 @@ export function MapView({ overlays }: MapViewProps) {
       onUnavailable: () => {
         // Для самого OSM откатываться некуда: серые тайлы показывают офлайн.
         if (activeDef.id === 'osm') return
-        setActiveLayer('osm')
-        setNotice(`Слой «${activeDef.title}» недоступен — включён OpenStreetMap`)
+        // Переключение на OSM (5.3 ТЗ) — опциональная настройка: без неё
+        // остаёмся на выбранном слое с серыми тайлами «нет в кэше».
+        if (autoFallbackOsm) setActiveLayer('osm')
+        setNotice(
+          `Слой «${activeDef.title}» недоступен${autoFallbackOsm ? ' — включён OpenStreetMap' : ''}`
+        )
       }
     })
     layer.addTo(map)
@@ -99,7 +105,7 @@ export function MapView({ overlays }: MapViewProps) {
     return () => {
       layer.remove()
     }
-  }, [map, activeDef])
+  }, [map, activeDef, autoFallbackOsm])
 
   // Треки архива поверх подложки; добавляются заново при пересоздании карты.
   useEffect(() => {

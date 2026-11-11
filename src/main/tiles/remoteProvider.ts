@@ -6,7 +6,6 @@
 import { app, net } from 'electron'
 import { TILE_LAYERS } from '@shared/model'
 import { tileLayerDef, type TileLayerDef } from '@shared/tileLayers'
-import { getSettings } from '../repository/settings'
 import { RemoteTileError, type TilePayload, type TileProvider, type TileRequest } from './provider'
 
 const REQUEST_TIMEOUT_MS = 15_000
@@ -30,7 +29,6 @@ function tileUrl(request: TileRequest, def: TileLayerDef): string {
       ? def.subdomains[(request.x + request.y + request.z) % def.subdomains.length]
       : ''
   return def.urlTemplate
-    .replace('{apikey}', def.apiKeyRequired === true ? getSettings().yandexApiKey.trim() : '')
     .replace('{s}', subdomain)
     .replace('{z}', String(request.z))
     .replace('{x}', String(request.x))
@@ -100,9 +98,6 @@ function describe(error: unknown): string {
 
 async function getTile(request: TileRequest): Promise<TilePayload | null> {
   const def = tileLayerDef(request.layer)
-  // Слою с обязательным ключом без ключа в настройки не ходим: сервер всё
-  // равно откажет, а запрос тратит лимит бесплатного тарифа.
-  if (def.apiKeyRequired === true && getSettings().yandexApiKey.trim() === '') return null
   const url = tileUrl(request, def)
 
   let response: HttpResponse
