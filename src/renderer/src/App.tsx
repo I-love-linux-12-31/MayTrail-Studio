@@ -1,39 +1,68 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { AuthStatus } from '@shared/auth'
 import type { AppInfo } from '@shared/ipc'
-import { MapView } from './components/MapView'
+import { ToastProvider } from './components/Toasts'
+import { Callout } from './components/ui'
+import { describeError } from './lib/format'
+import { AuthScreen } from './screens/auth/AuthScreen'
+import { Workspace } from './screens/workspace/Workspace'
 
-function formatInfo(info: AppInfo): string {
-  return [
-    `v${info.version}`,
-    `Electron ${info.electron}`,
-    `Chromium ${info.chrome}`,
-    `Node ${info.node}`,
-    `SQLite ${info.sqlite}`,
-    `${info.platform}-${info.arch}`
-  ].join(' · ')
-}
+// Корень интерфейса: до входа по паролю — только экран входа (ФТ-12). После
+// блокировки рабочая область размонтируется целиком, вместе со всеми
+// загруженными в интерфейс данными маршрутов.
 
 export function App() {
-  const [info, setInfo] = useState<AppInfo | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [startupError, setStartupError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const refreshStatus = useCallback(() => {
     window.maytrail
-      .getAppInfo()
-      .then(setInfo)
-      .catch((reason: unknown) => setError(String(reason)))
+      .getAuthStatus()
+      .then(setStatus)
+      .catch((reason: unknown) => setStartupError(describeError(reason)))
   }, [])
 
+  useEffect(() => {
+    refreshStatus()
+    window.maytrail
+      .getAppInfo()
+      .then(setAppInfo)
+      .catch(() => {
+        // Версия на экране входа не критична.
+      })
+  }, [refreshStatus])
+
+  const lock = useCallback(() => {
+    // Экран блокируется в любом случае: даже если основной процесс не ответил,
+    // данные из интерфейса должны исчезнуть.
+    window.maytrail
+      .lock()
+      .catch(() => undefined)
+      .finally(() => setStatus(current => (current === null ? current : { ...current, unlocked: false })))
+  }, [])
+
+  if (startupError !== null) {
+    return (
+      <div className="startup-error">
+        <Callout kind="danger">Не удалось открыть данные приложения: {startupError}</Callout>
+      </div>
+    )
+  }
+  if (status === null) return <div className="app-loading" />
+
   return (
-    <div className="app">
-      <header className="app__header">
-        <h1 className="app__title">MayTrail Studio</h1>
-        <span className="app__subtitle">Разработка маршрутов «Майской прогулки»</span>
-      </header>
-      <main className="app__map">
-        <MapView />
-      </main>
-      <footer className="app__status">{info ? formatInfo(info) : (error ?? 'Загрузка…')}</footer>
-    </div>
+    <ToastProvider>
+      {status.unlocked ? (
+        <Workspace appInfo={appInfo} onLock={lock} />
+      ) : (
+        <AuthScreen
+          hasPassword={status.hasPassword}
+          version={appInfo?.version ?? null}
+          onUnlocked={() => setStatus({ hasPassword: true, unlocked: true })}
+          onStale={refreshStatus}
+        />
+      )}
+    </ToastProvider>
   )
 }

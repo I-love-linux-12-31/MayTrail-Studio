@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { RouteDetails, RouteSummary } from '@shared/ipc'
+import type { LineString, SegmentState } from '@shared/model'
+import { Icon, type IconName } from '../../components/Icon'
+import { FitOnce, MapZoomControls } from '../../components/MapControls'
+import { TrackOverlay } from '../../components/MapLayers'
+import { MapView } from '../../components/MapView'
+import { useToasts } from '../../components/Toasts'
+import { Button, EmptyState, IconButton, LineSwatch } from '../../components/ui'
+import { describeError, formatKm } from '../../lib/format'
+import { computeVariantStats, speedsOf, variantGeometry } from '../../lib/routeStats'
+import { MapToolbar, TOOLS, type ToolId } from '../editor/MapToolbar'
+import { useBasemap } from '../editor/useBasemap'
+import { useWorkspace } from '../workspace/WorkspaceContext'
+
+// Сравнение с архивом (ФТ-09, ФТ-10; макеты C1 и C2): архивный трек поверх
+// текущего варианта, соседний год для притягивания, допуск сопоставления,
+// участки трека. Каркас: ручной сдвиг, притягивание и поиск по архиву
+// появятся вместе с ФТ-10.
+
+const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'split', 'snap']
+
+type AlignMode = 'manual' | 'snap'
+
+const STATE_LABEL: Record<SegmentState, { text: string; icon: IconName; warn: boolean }> = {
+  snapped: { text: 'сопоставлен', icon: 'link', warn: false },
+  not_snapped: { text: 'не выровнен', icon: 'unlink', warn: false },
+  snap_outdated: { text: 'привязка устарела', icon: 'alertTriangle', warn: true },
+  not_matched: { text: 'не сопоставлен', icon: 'helpCircle', warn: true }
+}
+
+interface CompareScreenProps {
+  routeId: number
+  variantId: number | null
+}
+
+export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
+  const basemap = useBasemap()
+  const [details, setDetails] = useState<RouteDetails | null>(null)
+  const [archive, setArchive] = useState<RouteSummary[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [trackId, setTrackId] = useState<number | null>(null)
+  const [track, setTrack] = useState<{ details: RouteDetails; geometry: LineString | null } | null>(null)
+  const [neighborEnabled, setNeighborEnabled] = useState(true)
+  const [neighborYear, setNeighborYear] = useState<number | null>(null)
+  const [neighborLines, setNeighborLines] = useState<LineString[]>([])
+  const [mode, setMode] = useState<AlignMode>('snap')
+  const [tolerance, setTolerance] = useState<number | null>(null)
+  const [tool, setTool] = useState<ToolId>('select')
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([window.maytrail.getRouteDetails(routeId), window.maytrail.getRoutesOverview()])
+      .then(([loaded, overview]) => {
+        if (cancelled) return
+        const archived = overview.filter(item => item.route.isArchive && item.route.id !== routeId)
+        setDetails(loaded)
+        setArchive(archived)
+        setTrackId(archived[0]?.route.id ?? null)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setLoadError(describeError(reason))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [routeId])
+
+  // Выбранный архивный трек: участки и линия.
+  useEffect(() => {
+    if (trackId === null) {
+      setTrack(null)
+      return
+    }
+    let cancelled = false
+    Promise.all([window.maytrail.getRouteDetails(trackId), window.maytrail.getRouteTrack(trackId)])
+      .then(([trackDetails, trackLine]) => {
+        if (!cancelled) setTrack({ details: trackDetails, geometry: trackLine.geometry })
+      })
+      .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+    return () => {
+      cancelled = true
+    }
+  }, [trackId, toasts])
+
+  const trackSummary = archive?.find(item => item.route.id === trackId)
+  const neighborYears = useMemo(() => {
+    const years = new Set((archive ?? []).map(item => item.route.year))
+    if (trackSummary) years.delete(trackSummary.route.year)
+    return [...years].sort((a, b) => b - a)
+  }, [archive, trackSummary])
+
+  // Соседний год по умолчанию — ближайший к году трека.
+  useEffect(() => {
+    if (trackSummary === undefined || neighborYears.length === 0) {
+      setNeighborYear(null)
+      return
+    }
+    const year = trackSummary.route.year
+    setNeighborYear(current =>
+      current !== null && neighborYears.includes(current)
+        ? current
+        : [...neighborYears].sort((a, b) => Math.abs(a - year) - Math.abs(b - year))[0]
+    )
+  }, [trackSummary, neighborYears])
+
+  // Треки соседнего года — серым под выбранным треком.
+  useEffect(() => {
+    if (!neighborEnabled || neighborYear === null || archive === null) {
+      setNeighborLines([])
+      return
+    }
+    let cancelled = false
+    const ids = archive.filter(item => item.route.year === neighborYear).map(item => item.route.id)
+    Promise.all(ids.map(id => window.maytrail.getRouteTrack(id)))
+      .then(tracks => {
+        if (!cancelled) setNeighborLines(tracks.flatMap(item => (item.geometry !== null ? [item.geometry] : [])))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [neighborEnabled, neighborYear, archive])
+
+  const currentLine = useMemo(() => {
+    if (details === null) return null
+    const index = Math.max(0, details.variants.findIndex(variant => variant.id === variantId))
+    const variant = details.variants[index]
+    if (variant === undefined) return null
+    const stats = computeVariantStats(details, variant, index, speedsOf(null))
+    return { letter: stats.letter, geometry: variantGeometry(stats) }
+  }, [details, variantId])
+
+  const alignTolerance = tolerance ?? workspace.settings?.alignToleranceM ?? 30
+  const fitLines = useMemo(
+    () => [track?.geometry, currentLine?.geometry].filter((line): line is LineString => line != null),
+    [track, currentLine]
+  )
+  const backToEditor = () => workspace.navigate({ name: 'editor', routeId })
+
+  if (loadError !== null) {
+    return (
+      <div className="screen-error">
+        <EmptyState icon="xCircle">Не удалось открыть сравнение: {loadError}</EmptyState>
+        <Button icon="chevronLeft" onClick={backToEditor}>
+          К редактору
+        </Button>
+      </div>
+    )
+  }
+
+  const trackYear = trackSummary?.route.year
+  return (
+    <div className="editor-screen">
+      <MapView
+        layer={basemap.layer}
+        onLayerUnavailable={basemap.onUnavailable}
+        dimTiles={basemap.dimTiles}
+        onMapClick={() => {
+          if (tool !== 'select') toasts.notImplemented(TOOLS[tool].label)
+        }}
+      >
+        {neighborLines.map((line, index) => (
+          <TrackOverlay
+            key={index}
+            geometry={line}
+            color="var(--line-neighbor)"
+            dashed
+            label={index === 0 && neighborYear !== null ? String(neighborYear) : undefined}
+            labelAtEnd
+            theme={basemap.theme}
+          />
+        ))}
+        {currentLine !== null && (
+          <TrackOverlay geometry={currentLine.geometry} color="var(--line-black)" theme={basemap.theme} />
+        )}
+        {track !== null && (
+          <TrackOverlay
+            geometry={track.geometry}
+            color="var(--line-archive)"
+            label={trackYear !== undefined ? String(trackYear) : undefined}
+            theme={basemap.theme}
+          />
+        )}
+        {/* Подгоняем, когда загружен и маршрут, и выбранный трек (если он есть). */}
+        <FitOnce lines={details !== null && archive !== null && (trackId === null || track !== null) ? fitLines : null} />
+
+        <aside className="editor-sidebar floating">
+          <div className="editor-sidebar__head">
+            <IconButton icon="chevronLeft" label="К редактору" onClick={backToEditor} />
+            <div className="editor-sidebar__route">
+              <div className="editor-sidebar__name">Сравнение с архивом</div>
+              <div className="editor-sidebar__status">
+                {details?.route.name ?? 'Загрузка…'}
+                {currentLine !== null ? ` · вариант ${currentLine.letter}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="editor-sidebar__scroll">
+            <div className="sidebar-section">
+              <span className="section-label">Архивный трек</span>
+              {archive !== null && archive.length === 0 ? (
+                <EmptyState icon="archive">Архив пуст — импортируйте GPX прошлых лет на экране «Маршруты».</EmptyState>
+              ) : (
+                <>
+                  <select
+                    className="select"
+                    value={trackId ?? ''}
+                    aria-label="Архивный трек"
+                    onChange={event => setTrackId(Number(event.target.value))}
+                  >
+                    {(archive ?? []).map(item => (
+                      <option key={item.route.id} value={item.route.id}>
+                        {item.route.year} · {item.route.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="neighbor-row">
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={neighborEnabled}
+                        disabled={neighborYears.length === 0}
+                        onChange={event => setNeighborEnabled(event.target.checked)}
+                      />
+                      Соседний год для притягивания
+                    </label>
+                    <select
+                      className="select neighbor-row__select"
+                      value={neighborYear ?? ''}
+                      disabled={!neighborEnabled || neighborYears.length === 0}
+                      aria-label="Соседний год"
+                      onChange={event => setNeighborYear(Number(event.target.value))}
+                    >
+                      {neighborYears.length === 0 && <option value="">—</option>}
+                      {neighborYears.map(year => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="line-legend">
+                    {trackYear !== undefined && (
+                      <span>
+                        <LineSwatch color="var(--line-archive)" /> {trackYear}
+                      </span>
+                    )}
+                    {neighborEnabled && neighborYear !== null && (
+                      <span>
+                        <LineSwatch color="var(--line-neighbor)" dashed /> {neighborYear}
+                      </span>
+                    )}
+                    {currentLine !== null && (
+                      <span>
+                        <LineSwatch color="var(--line-black)" /> {details?.route.year} · {currentLine.letter}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="sidebar-section">
+              <span className="section-label">Выравнивание</span>
+              <div className="segmented">
+                <button
+                  type="button"
+                  className={`segmented__item${mode === 'manual' ? ' segmented__item--active' : ''}`}
+                  onClick={() => {
+                    setMode('manual')
+                    setTool('move')
+                  }}
+                >
+                  <Icon name="move" size={14} />
+                  Ручной сдвиг
+                </button>
+                <button
+                  type="button"
+                  className={`segmented__item${mode === 'snap' ? ' segmented__item--active' : ''}`}
+                  onClick={() => {
+                    setMode('snap')
+                    setTool('snap')
+                  }}
+                >
+                  <Icon name="magnet" size={14} />
+                  Притягивание
+                </button>
+              </div>
+              <div className="range-field">
+                <div className="range-field__head">
+                  <span>Допуск сопоставления</span>
+                  <span className="mono">{alignTolerance} м</span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  value={alignTolerance}
+                  aria-label="Допуск сопоставления"
+                  onChange={event => setTolerance(Number(event.target.value))}
+                />
+                <div className="range-field__scale mono">
+                  <span>10 м</span>
+                  <span>100 м</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="sidebar-section">
+              <span className="section-label">Участки трека {trackYear ?? ''}</span>
+              {track === null ? (
+                <p className="muted">{trackId === null ? 'Трек не выбран.' : 'Загрузка…'}</p>
+              ) : (
+                <TrackSegments details={track.details} />
+              )}
+            </div>
+          </div>
+
+          <div className="editor-sidebar__totals">
+            <p className="side-panel__note">
+              Изменения можно отменить до закрытия маршрута. После закрытия исправленный трек заменит исходный.
+            </p>
+            <div className="side-panel__actions">
+              <Button icon="undo" disabled>
+                Отменить всё
+              </Button>
+              <Button variant="primary" icon="check" disabled>
+                Сохранить трек
+              </Button>
+            </div>
+          </div>
+        </aside>
+
+        <div className="map-top-center">
+          <MapToolbar
+            tools={COMPARE_TOOLS}
+            active={tool}
+            onSelect={setTool}
+            onUndo={() => undefined}
+            onRedo={() => undefined}
+            canUndo={false}
+            canRedo={false}
+          />
+        </div>
+
+        <div className="map-top-right">
+          <div className="map-actions">
+            <Button icon="search" className="floating" onClick={() => toasts.notImplemented('Поиск по всему архиву')}>
+              Поиск по всему архиву
+            </Button>
+            <Button variant="primary" onClick={backToEditor}>
+              Готово
+            </Button>
+          </div>
+        </div>
+
+        <MapZoomControls fitLines={fitLines} />
+      </MapView>
+    </div>
+  )
+}
+
+/** Участки архивного трека с километровыми отметками (макет C1). */
+function TrackSegments({ details }: { details: RouteDetails }) {
+  let distance = 0
+  const rows = details.segments.map((segment, index) => {
+    const from = distance
+    distance += segment.lengthM
+    const fromLabel = index === 0 ? 'Старт' : formatKm(from)
+    const toLabel = index === details.segments.length - 1 ? 'финиш' : `${formatKm(distance)} км`
+    return { segment, label: `${fromLabel} → ${toLabel}` }
+  })
+  if (rows.length === 0) return <p className="muted">В треке нет участков.</p>
+  return (
+    <>
+      {rows.map(({ segment, label }) => {
+        const state = STATE_LABEL[segment.state]
+        return (
+          <div key={segment.id} className="track-segment">
+            <Icon name={state.icon} size={14} className={state.warn ? 'text-warn' : 'muted'} />
+            <span className="track-segment__label">{label}</span>
+            <span className={`track-segment__state${state.warn ? ' text-warn' : ''}`}>{state.text}</span>
+          </div>
+        )
+      })}
+    </>
+  )
+}

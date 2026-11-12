@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'node:path'
+import { runMigrations } from './schema'
 
 let db: Database.Database | undefined
 
@@ -11,6 +12,7 @@ export function openDatabase(): Database.Database {
   db = new Database(join(app.getPath('userData'), 'maytrail.sqlite'))
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  runMigrations(db)
   return db
 }
 

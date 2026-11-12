@@ -4,7 +4,25 @@ import { IpcChannel, type MayTrailApi } from '@shared/ipc'
 // Preload работает в песочнице (sandbox: true): доступны только electron и
 // ограниченный набор модулей Node. Вся работа с диском и SQLite — в основном процессе.
 const api: MayTrailApi = {
-  getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo)
+  getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
+  getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
+  createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),
+  login: password => ipcRenderer.invoke(IpcChannel.AuthLogin, { password }),
+  lock: () => ipcRenderer.invoke(IpcChannel.AuthLock),
+  changePassword: (currentPassword, newPassword) =>
+    ipcRenderer.invoke(IpcChannel.AuthChangePassword, { currentPassword, newPassword }),
+  pickGpxFiles: () => ipcRenderer.invoke(IpcChannel.GpxPickFiles),
+  importGpxFiles: (paths, year) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year }),
+  listRoutes: () => ipcRenderer.invoke(IpcChannel.RoutesList),
+  getRoutesOverview: () => ipcRenderer.invoke(IpcChannel.RoutesOverview),
+  getRouteDetails: routeId => ipcRenderer.invoke(IpcChannel.RoutesDetails, { routeId }),
+  getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
+  exportRoute: routeId => ipcRenderer.invoke(IpcChannel.RoutesExport, { routeId }),
+  getTile: (layer, z, x, y) => ipcRenderer.invoke(IpcChannel.TilesGet, { layer, z, x, y }),
+  getTileCacheStats: () => ipcRenderer.invoke(IpcChannel.TilesCacheStats),
+  clearTileCache: layer => ipcRenderer.invoke(IpcChannel.TilesCacheClear, { layer }),
+  getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
+  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch)
 }
 
 contextBridge.exposeInMainWorld('maytrail', api)

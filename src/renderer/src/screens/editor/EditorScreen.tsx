@@ -1,0 +1,533 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { LineString as LineGeometry, TileLayer } from '@shared/model'
+import type { RouteDetails, RouteSummary } from '@shared/ipc'
+import { Icon } from '../../components/Icon'
+import { FitOnce, MapZoomControls } from '../../components/MapControls'
+import { RouteLayers, TrackOverlay, type VariantLayer } from '../../components/MapLayers'
+import { MapView } from '../../components/MapView'
+import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
+import { useToasts } from '../../components/Toasts'
+import { Button, EmptyState, IconButton, Toggle } from '../../components/ui'
+import { describeError, formatDuration } from '../../lib/format'
+import {
+  LINE_COLORS,
+  SURFACE_TITLE,
+  computeVariantStats,
+  defaultLineColor,
+  lineColorCss,
+  speedsOf,
+  type LineColorId
+} from '../../lib/routeStats'
+import { useOnline } from '../../lib/useOnline'
+import { useRouteExport } from '../routes/useRouteExport'
+import { useWorkspace } from '../workspace/WorkspaceContext'
+import { ApproveVariantDialog } from './ApproveVariantDialog'
+import { EditorSidebar } from './EditorSidebar'
+import { ExportDialog } from './ExportDialog'
+import { BASEMAP_SHORT, LayerPanel } from './LayerPanel'
+import { MapToolbar, TOOLS, type ToolId } from './MapToolbar'
+import { SegmentPanel } from './SegmentPanel'
+import { StatsPanel, type StatsTab } from './StatsPanel'
+import { useBasemap } from './useBasemap'
+import { SURFACES } from '@shared/model'
+
+// Редактор маршрута (ФТ-01–ФТ-08; макеты E1–E11, X1). Каркас: карта с
+// вариантами и узлами, панели вариантов, участков, статистики и слоёв
+// работают на данных из базы; правка геометрии, привязка и утверждение — по
+// мере реализации ФТ-02–ФТ-06 (кнопки сообщают, что функция появится позже).
+
+const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
+
+type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab } | null
+
+type Dialog = { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
+
+export function EditorScreen({ routeId }: { routeId: number }) {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
+  const exportRoute = useRouteExport()
+  const online = useOnline()
+  const basemap = useBasemap()
+  const menu = useMenu()
+
+  const [details, setDetails] = useState<RouteDetails | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [archive, setArchive] = useState<RouteSummary[]>([])
+  const [activeVariantId, setActiveVariantId] = useState<number | null>(null)
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set())
+  const [colors, setColors] = useState<ReadonlyMap<number, LineColorId>>(new Map())
+  const [selectedSegmentId, setSelectedSegmentId] = useState<number | null>(null)
+  const [rightPanel, setRightPanel] = useState<RightPanel>(null)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [tool, setTool] = useState<ToolId>('select')
+  const [brightness, setBrightness] = useState(1)
+  const [showHiddenDashed, setShowHiddenDashed] = useState(true)
+  const [archiveTrack, setArchiveTrack] = useState<{ id: number; geometry: LineGeometry | null } | null>(null)
+  const [dialog, setDialog] = useState<Dialog>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    window.maytrail
+      .getRouteDetails(routeId)
+      .then(loaded => {
+        if (cancelled) return
+        setDetails(loaded)
+        const approved = loaded.variants.find(variant => variant.status === 'approved')
+        setActiveVariantId((approved ?? loaded.variants[0])?.id ?? null)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setLoadError(describeError(reason))
+      })
+    window.maytrail
+      .getRoutesOverview()
+      .then(list => {
+        if (!cancelled) setArchive(list.filter(item => item.route.isArchive && item.route.id !== routeId))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [routeId])
+
+  const settings = workspace.settings
+  const variantLayers = useMemo<VariantLayer[]>(() => {
+    if (details === null) return []
+    const speeds = speedsOf(settings)
+    return details.variants.map((variant, index) => ({
+      stats: computeVariantStats(details, variant, index, speeds),
+      color: lineColorCss(colors.get(variant.id) ?? defaultLineColor(index)),
+      hidden: hidden.has(variant.id)
+    }))
+  }, [details, settings, colors, hidden])
+
+  const activeLayer = variantLayers.find(layer => layer.stats.variant.id === activeVariantId) ?? null
+  const active = activeLayer?.stats ?? null
+  const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
+  const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
+
+  // Архивный трек поверх (макет E9): геометрия по запросу.
+  const selectArchiveTrack = useCallback(
+    (id: number | null) => {
+      if (id === null) {
+        setArchiveTrack(null)
+        return
+      }
+      setArchiveTrack({ id, geometry: null })
+      window.maytrail
+        .getRouteTrack(id)
+        .then(track => setArchiveTrack(current => (current?.id === id ? { id, geometry: track.geometry } : current)))
+        .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+    },
+    [toasts]
+  )
+
+  const selectSegment = useCallback(
+    (segmentId: number, variantId: number | null) => {
+      if (variantId !== null && variantId !== activeVariantId) {
+        // Щелчок по линии другого варианта делает его активным, если участок не общий.
+        const inActive = active?.segments.some(segment => segment.segment.id === segmentId) ?? false
+        if (!inActive) setActiveVariantId(variantId)
+      }
+      setSelectedSegmentId(segmentId)
+      setRightPanel({ kind: 'segment' })
+    },
+    [activeVariantId, active]
+  )
+
+  // Esc закрывает панель справа, если не занят инструмент, меню или окно.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== 'Escape' || tool !== 'select' || menu.menu !== null || dialog !== null) return
+      if (layersOpen) setLayersOpen(false)
+      else if (rightPanel !== null) {
+        setRightPanel(null)
+        setSelectedSegmentId(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [tool, menu.menu, dialog, layersOpen, rightPanel])
+
+  function variantMenu(variantId: number): MenuEntry[] {
+    const index = variantLayers.findIndex(layer => layer.stats.variant.id === variantId)
+    const layer = variantLayers[index]
+    if (layer === undefined) return []
+    const currentColor = colors.get(variantId) ?? defaultLineColor(index)
+    const takenBy = new Map<LineColorId, string>()
+    variantLayers.forEach((other, otherIndex) => {
+      if (other.stats.variant.id !== variantId) {
+        takenBy.set(colors.get(other.stats.variant.id) ?? defaultLineColor(otherIndex), other.stats.letter)
+      }
+    })
+    const firstOther = variantLayers.find(other => other.stats.variant.id !== variantId)
+    const isApproved = layer.stats.variant.status === 'approved'
+
+    return [
+      { kind: 'title', label: `Вариант ${layer.stats.letter} · «${layer.stats.title}»` },
+      { label: 'Сделать активным', icon: 'route', shortcut: 'Enter', onSelect: () => setActiveVariantId(variantId) },
+      { label: 'Переименовать', icon: 'pencil', shortcut: 'F2', onSelect: () => toasts.notImplemented('Переименовать вариант') },
+      {
+        label: 'Цвет на карте',
+        icon: 'sliders',
+        submenu: [
+          { kind: 'title', label: 'Цвет линии' },
+          ...LINE_COLORS.map(color => {
+            const owner = takenBy.get(color.id)
+            return {
+              label: owner !== undefined ? `${color.title} (занят ${owner})` : color.title,
+              checked: color.id === currentColor,
+              disabled: owner !== undefined,
+              onSelect: () => setColors(current => new Map(current).set(variantId, color.id))
+            }
+          })
+        ]
+      },
+      { label: 'Дублировать вариант', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => toasts.notImplemented('Дублировать вариант') },
+      { kind: 'separator' },
+      {
+        label: isApproved ? 'Вариант утверждён' : 'Утвердить вариант…',
+        icon: 'checkCircle',
+        disabled: isApproved,
+        onSelect: () => setDialog({ kind: 'approve', variantId })
+      },
+      {
+        label: firstOther !== undefined ? `Сравнить с вариантом ${firstOther.stats.letter}` : 'Сравнить с вариантом',
+        icon: 'gitCompare',
+        disabled: firstOther === undefined,
+        onSelect: () => {
+          setActiveVariantId(variantId)
+          setRightPanel({ kind: 'stats', tab: 'compare' })
+        }
+      },
+      {
+        label: 'Экспорт варианта…',
+        icon: 'download',
+        shortcut: 'Ctrl+E',
+        onSelect: () => setDialog({ kind: 'export', variantIds: [variantId] })
+      },
+      {
+        label: layer.hidden ? 'Показать на карте' : 'Скрыть на карте',
+        icon: layer.hidden ? 'eye' : 'eyeOff',
+        shortcut: 'H',
+        onSelect: () => toggleHidden(variantId)
+      },
+      { kind: 'separator' },
+      { label: 'Перевести в архив', icon: 'archive', onSelect: () => toasts.notImplemented('Перевести вариант в архив') },
+      {
+        label: 'Удалить вариант',
+        icon: 'trash',
+        shortcut: 'Del',
+        danger: true,
+        onSelect: () => toasts.notImplemented('Удалить вариант')
+      }
+    ]
+  }
+
+  function segmentMenu(segmentId: number): MenuEntry[] {
+    const segment = active?.segments.find(item => item.segment.id === segmentId)
+    const title = segment !== undefined ? `Участок ${segment.fromLabel} → ${segment.toLabel}` : 'Участок'
+    const stub = (feature: string) => () => toasts.notImplemented(feature)
+    return [
+      { kind: 'title', label: title },
+      { label: 'Вставить точку здесь', icon: 'circleDot', shortcut: 'I', onSelect: stub('Вставить точку') },
+      { label: 'Создать узел здесь', icon: 'gitFork', shortcut: 'N', onSelect: stub('Создать узел') },
+      { label: 'Разделить участок', icon: 'scissors', shortcut: 'S', onSelect: stub('Разделить участок') },
+      { kind: 'separator' },
+      { label: 'Привязать к тропам', icon: 'magnet', shortcut: 'M', onSelect: stub('Привязать к тропам') },
+      { label: 'Не привязывать', icon: 'unlink', onSelect: stub('Не привязывать') },
+      {
+        label: 'Покрытие',
+        icon: 'layers',
+        submenu: [
+          { kind: 'title', label: 'Покрытие участка' },
+          ...SURFACES.map(surface => ({
+            label:
+              surface === segment?.mainSurface && surface !== 'unknown'
+                ? `${SURFACE_TITLE[surface]} · ${segment.manualSurface ? 'вручную' : 'из OSM'}`
+                : SURFACE_TITLE[surface],
+            checked: surface === segment?.mainSurface,
+            onSelect: stub('Покрытие участка')
+          })),
+          { kind: 'separator' },
+          { label: 'Задать для части участка…', icon: 'sliders', onSelect: stub('Покрытие части участка') },
+          { label: 'Сбросить к данным OSM', icon: 'refresh', onSelect: stub('Сбросить покрытие') }
+        ]
+      },
+      { kind: 'separator' },
+      { label: 'Выделить весь вариант', icon: 'route', shortcut: 'Ctrl+A', onSelect: stub('Выделить весь вариант') },
+      {
+        label: 'Показать в списке участков',
+        icon: 'barChart',
+        onSelect: () => {
+          setSelectedSegmentId(segmentId)
+          setRightPanel({ kind: 'segment' })
+        }
+      },
+      { kind: 'separator' },
+      { label: 'Удалить участок', icon: 'trash', shortcut: 'Del', danger: true, onSelect: stub('Удалить участок') }
+    ]
+  }
+
+  function routeMenu(): MenuEntry[] {
+    return [
+      { label: 'Экспорт маршрута…', icon: 'download', onSelect: () => void exportRoute(routeId) },
+      { label: 'Экспорт вариантов…', icon: 'download', onSelect: () => setDialog({ kind: 'export' }) },
+      {
+        label: 'Статистика',
+        icon: 'barChart',
+        disabled: active === null,
+        onSelect: () => setRightPanel({ kind: 'stats', tab: 'variant' })
+      },
+      { label: 'Переименовать', icon: 'pencil', onSelect: () => toasts.notImplemented('Переименовать маршрут') },
+      { kind: 'separator' },
+      { label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock },
+      { label: 'Закрыть маршрут', icon: 'chevronLeft', onSelect: () => workspace.navigate({ name: 'routes' }) }
+    ]
+  }
+
+  function toggleHidden(variantId: number): void {
+    setHidden(current => {
+      const next = new Set(current)
+      if (next.has(variantId)) next.delete(variantId)
+      else next.add(variantId)
+      return next
+    })
+  }
+
+  function onMapClick(): void {
+    if (tool !== 'select') {
+      toasts.notImplemented(TOOLS[tool].label)
+      return
+    }
+    setLayersOpen(false)
+    if (rightPanel?.kind === 'segment') {
+      setRightPanel(null)
+      setSelectedSegmentId(null)
+    }
+  }
+
+  function onSelectLayer(next: TileLayer): void {
+    basemap.setLayer(next)
+  }
+
+  const statsOpen = rightPanel?.kind === 'stats' && active !== null
+  const approveTarget = dialog?.kind === 'approve' ? variantLayers.find(layer => layer.stats.variant.id === dialog.variantId) : undefined
+
+  if (loadError !== null) {
+    return (
+      <div className="screen-error">
+        <EmptyState icon="xCircle">Не удалось открыть маршрут: {loadError}</EmptyState>
+        <Button icon="chevronLeft" onClick={() => workspace.navigate({ name: 'routes' })}>
+          К списку маршрутов
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="editor-screen">
+      <MapView
+        layer={basemap.layer}
+        onLayerUnavailable={basemap.onUnavailable}
+        brightness={brightness}
+        dimTiles={basemap.dimTiles}
+        onMapClick={onMapClick}
+      >
+        {details !== null && (
+          <RouteLayers
+            details={details}
+            variants={variantLayers}
+            activeVariantId={activeVariantId}
+            selectedSegmentId={rightPanel?.kind === 'segment' ? selectedSegmentId : null}
+            showHiddenDashed={showHiddenDashed}
+            theme={basemap.theme}
+            onSegmentClick={selectSegment}
+            onSegmentContextMenu={(segmentId, variantId, x, y) => {
+              selectSegment(segmentId, variantId)
+              menu.openAt(x, y, segmentMenu(segmentId))
+            }}
+          />
+        )}
+        {archiveTrack !== null && (
+          <TrackOverlay
+            geometry={archiveTrack.geometry}
+            color="var(--line-archive)"
+            label={String(archive.find(item => item.route.id === archiveTrack.id)?.route.year ?? '')}
+            dashed
+            theme={basemap.theme}
+          />
+        )}
+        <FitOnce lines={routeLines} />
+
+        <EditorSidebar
+          details={details}
+          variants={variantLayers}
+          active={active}
+          selectedSegmentId={selectedSegmentId}
+          online={online}
+          onBack={() => workspace.navigate({ name: 'routes' })}
+          onRouteMenu={element => menu.openBelow(element, routeMenu())}
+          onAddVariant={() => {
+            setTool('line')
+            toasts.notImplemented('Новый вариант')
+          }}
+          onActivateVariant={setActiveVariantId}
+          onToggleVariant={toggleHidden}
+          onVariantMenu={(variantId, x, y) => menu.openAt(x, y, variantMenu(variantId))}
+          onSelectSegment={segmentId => selectSegment(segmentId, activeVariantId)}
+          onSegmentMenu={(segmentId, x, y) => menu.openAt(x, y, segmentMenu(segmentId))}
+          onOpenStats={() => setRightPanel({ kind: 'stats', tab: 'variant' })}
+        />
+
+        <div className="map-top-center">
+          <MapToolbar
+            tools={EDITOR_TOOLS}
+            active={tool}
+            onSelect={setTool}
+            onUndo={() => toasts.notImplemented('Отмена действия')}
+            onRedo={() => toasts.notImplemented('Повтор действия')}
+            canUndo={false}
+            canRedo={false}
+          />
+          {!online && (
+            <div className="offline-banner floating">
+              <Icon name="wifiOff" size={15} />
+              <strong>Нет сети</strong>
+              <span>Подложки из кэша · привязка и расчёты работают · обновление OSM недоступно</span>
+            </div>
+          )}
+        </div>
+
+        {!statsOpen && (
+          <div className="map-top-right">
+            <div className="map-actions">
+              <Button
+                icon="history"
+                className="floating"
+                onClick={() => workspace.navigate({ name: 'compare', routeId, variantId: activeVariantId })}
+              >
+                Сравнить с архивом
+              </Button>
+              <Button variant="primary" icon="download" onClick={() => setDialog({ kind: 'export' })}>
+                Экспорт
+              </Button>
+              <IconButton icon="settings" label="Настройки" className="floating icon-btn--surface" onClick={() => workspace.openSettings()} />
+            </div>
+            <div className="basemap-switch floating">
+              {(['osm', 'google_sat', 'yandex_sat'] as TileLayer[]).map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`basemap-switch__item${basemap.layer === id ? ' basemap-switch__item--active' : ''}`}
+                  onClick={() => onSelectLayer(id)}
+                >
+                  {BASEMAP_SHORT[id]}
+                </button>
+              ))}
+              <IconButton
+                icon="layers"
+                label="Слои и подложки"
+                className="layers-toggle"
+                active={layersOpen}
+                onClick={() => setLayersOpen(open => !open)}
+              />
+            </div>
+            {layersOpen && (
+              <LayerPanel
+                layer={basemap.layer}
+                onLayer={onSelectLayer}
+                unavailable={basemap.unavailable}
+                archive={archive}
+                archiveTrackId={archiveTrack?.id ?? null}
+                onArchiveTrack={selectArchiveTrack}
+                showHiddenDashed={showHiddenDashed}
+                onShowHiddenDashed={setShowHiddenDashed}
+                brightness={brightness}
+                onBrightness={setBrightness}
+                onClose={() => setLayersOpen(false)}
+              />
+            )}
+            {!layersOpen && rightPanel?.kind === 'segment' && selectedSegment !== null && active !== null && (
+              <SegmentPanel
+                segment={selectedSegment}
+                variantLetter={active.letter}
+                snapToleranceM={settings?.snapToleranceM ?? 25}
+                onClose={() => {
+                  setRightPanel(null)
+                  setSelectedSegmentId(null)
+                }}
+                onOpenSnapSettings={() => workspace.openSettings('snap')}
+              />
+            )}
+          </div>
+        )}
+
+        {statsOpen && active !== null && rightPanel?.kind === 'stats' && (
+          <div className="map-right-full">
+            <StatsPanel
+              tab={rightPanel.tab}
+              onTab={tab => setRightPanel({ kind: 'stats', tab })}
+              active={active}
+              variants={variantLayers}
+              speeds={speedsOf(settings)}
+              onClose={() => setRightPanel(null)}
+              onEditSpeeds={() => workspace.openSettings('speeds')}
+            />
+          </div>
+        )}
+
+        <div className="map-bottom-left">
+          {tool !== 'select' && (
+            <div className="tool-hint floating">
+              <Icon name={TOOLS[tool].icon} size={15} />
+              <strong>
+                {tool === 'line' ? `Вариант ${active?.letter ?? 'A'} · рисование` : TOOLS[tool].label}
+              </strong>
+              <span className="muted">{TOOLS[tool].hint}</span>
+              {tool === 'line' && (
+                <span className="tool-hint__extra">
+                  Прилипать к тропам
+                  <Toggle checked={false} disabled label="Прилипать к тропам" title="Появится вместе с привязкой к тропам" onChange={() => undefined} />
+                  <span className="kbd">M</span>
+                </span>
+              )}
+            </div>
+          )}
+          {active !== null && active.nodes.length > 0 && (
+            <div className="timeline floating">
+              <span className="section-label">Время от старта</span>
+              <div className="timeline__nodes">
+                {active.nodes.map(node => (
+                  <div key={`${node.nodeId}-${node.label}`} className="timeline__node">
+                    <span className="mono">{formatDuration(node.hours)}</span>
+                    <span className="timeline__label">{node.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Панель статистики занимает правый край целиком — кнопки масштаба под ней не нужны. */}
+        {!statsOpen && <MapZoomControls fitLines={routeLines ?? []} />}
+      </MapView>
+
+      {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
+      {dialog?.kind === 'export' && details !== null && (
+        <ExportDialog
+          route={details.route}
+          variants={variantLayers}
+          initialVariantIds={dialog.variantIds}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {approveTarget !== undefined && (
+        <ApproveVariantDialog
+          target={approveTarget}
+          current={variantLayers.find(layer => layer.stats.variant.status === 'approved')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </div>
+  )
+}
