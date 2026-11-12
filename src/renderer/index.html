@@ -3,12 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <!--
-      Источники подложек добавляются в img-src по мере подключения (ФТ-01).
-      Сторонние скрипты и страницы не загружаются (ТЗ, Р-9).
+      Тайлы подложек приходят из основного процесса по IPC как blob: (ФТ-01,
+      ФТ-15): renderer сам сеть не трогает. Сторонние скрипты и страницы не
+      открываются (ТЗ, Р-9).
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"
     />
     <title>MayTrail Studio</title>
   </head>

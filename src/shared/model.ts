@@ -21,9 +21,16 @@ export type SegmentState = (typeof SEGMENT_STATES)[number]
 export const VARIANT_STATUSES = ['draft', 'approved', 'archived'] as const
 export type VariantStatus = (typeof VARIANT_STATUSES)[number]
 
-// Слой подложки (ФТ-01, ФТ-15). Ключ кэша тайлов.
+// Слой подложки (ФТ-01, ФТ-15). Ключ кэша тайлов. Слой «Яндекс (схема)»
+// отключён: официальный Tiles API требует ключ и для работы приложения
+// не нужен (ФТ-01 достаточно OSM и спутников).
 export const TILE_LAYERS = ['osm', 'google_sat', 'yandex_sat'] as const
 export type TileLayer = (typeof TILE_LAYERS)[number]
+
+// Проекция тайлов слоя. OSM и Google — сферический веб-меркатор (EPSG:3857),
+// спутник Яндекса — эллипсоидальный (EPSG:3395); от проекции зависит CRS карты
+// Leaflet и совпадение координат после смены подложки (ФТ-01).
+export type TileProjection = 'EPSG:3857' | 'EPSG:3395'
 
 // Вся геометрия хранится как GeoJSON: координаты в порядке [lng, lat]
 // (стандарт GeoJSON — совпадает с Leaflet GeoJSON и Turf.js).
@@ -137,6 +144,10 @@ export interface Settings {
   districtMaxLat: number
   districtMaxLng: number
   tileCacheLimitMb: number
+  // Автоматически переключаться на OpenStreetMap, когда подложка стабильно
+  // не отвечает по сети (5.3 ТЗ); если выключено — остаёмся на выбранном
+  // слое с серыми тайлами «нет в кэше».
+  autoFallbackOsm: boolean
   passwordHash: string | null
   passwordSalt: string | null
 }

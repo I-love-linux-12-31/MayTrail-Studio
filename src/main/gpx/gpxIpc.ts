@@ -1,17 +1,19 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { IpcChannel, type GpxImportReport, type GpxPickedFile } from '@shared/ipc'
+import { handleProtected } from '../auth/guard'
 import { importGpxFiles, type GpxSourceFile } from './importGpx'
 
 // IPC импорта GPX (ФТ-09). Renderer работает в песочнице, поэтому диалог выбора
-// файлов, чтение с диска и запись в базу выполняются в основном процессе.
+// файлов, чтение с диска и запись в базу выполняются в основном процессе —
+// только после входа по паролю (ФТ-12).
 
 const MIN_YEAR = 1900
 const MAX_YEAR = 2100
 
 export function registerGpxIpc(): void {
-  ipcMain.handle(IpcChannel.GpxPickFiles, async (event): Promise<GpxPickedFile[] | null> => {
+  handleProtected(IpcChannel.GpxPickFiles, async (event): Promise<GpxPickedFile[] | null> => {
     const options: Electron.OpenDialogOptions = {
       title: 'Импорт GPX',
       filters: [{ name: 'Файлы GPX', extensions: ['gpx'] }],
@@ -23,7 +25,7 @@ export function registerGpxIpc(): void {
     return result.filePaths.map(path => ({ path, name: basename(path) }))
   })
 
-  ipcMain.handle(IpcChannel.GpxImportFiles, async (_event, request: unknown): Promise<GpxImportReport> => {
+  handleProtected(IpcChannel.GpxImportFiles, async (_event, request: unknown): Promise<GpxImportReport> => {
     const { paths, year } = parseImportRequest(request)
     const sources: GpxSourceFile[] = []
     for (const path of paths) {

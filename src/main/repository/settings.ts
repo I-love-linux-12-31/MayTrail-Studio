@@ -16,6 +16,7 @@ interface SettingsRow {
   district_max_lat: number
   district_max_lng: number
   tile_cache_limit_mb: number
+  auto_fallback_osm: number
   password_hash: string | null
   password_salt: string | null
 }
@@ -34,6 +35,7 @@ const COLUMN_BY_FIELD: Record<SettingsField, string> = {
   districtMaxLat: 'district_max_lat',
   districtMaxLng: 'district_max_lng',
   tileCacheLimitMb: 'tile_cache_limit_mb',
+  autoFallbackOsm: 'auto_fallback_osm',
   passwordHash: 'password_hash',
   passwordSalt: 'password_salt'
 }
@@ -52,6 +54,7 @@ function mapSettings(row: SettingsRow): Settings {
     districtMaxLat: row.district_max_lat,
     districtMaxLng: row.district_max_lng,
     tileCacheLimitMb: row.tile_cache_limit_mb,
+    autoFallbackOsm: row.auto_fallback_osm !== 0,
     passwordHash: row.password_hash,
     passwordSalt: row.password_salt
   }
@@ -69,7 +72,12 @@ export function updateSettings(patch: SettingsPatch): Settings {
   const fields = Object.keys(patch) as SettingsField[]
   if (fields.length === 0) return getSettings()
   const setClause = fields.map((field) => `${COLUMN_BY_FIELD[field]} = ?`).join(', ')
-  const values = fields.map((field) => patch[field] as string | number | null)
+  // SQLite не имеет булева типа (см. src/main/schema.ts): boolean — это 0/1,
+  // напрямую better-sqlite3 такие значения не биндит.
+  const values = fields.map((field) => {
+    const value = patch[field]
+    return typeof value === 'boolean' ? (value ? 1 : 0) : (value as string | number | null)
+  })
   openDatabase().prepare(`UPDATE settings SET ${setClause} WHERE id = 1`).run(...values)
   return getSettings()
 }

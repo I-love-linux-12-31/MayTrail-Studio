@@ -6,9 +6,12 @@ export default defineConfig({
       target: 'node16.17',
       outDir: 'node_modules/.cache/maytrail-tests',
       rolldownOptions: {
-        input: 'tests/routes.test.ts',
+        input: {
+          routes: 'tests/routes.test.ts',
+          auth: 'tests/auth.test.ts'
+        },
         external: ['better-sqlite3'],
-        output: { entryFileNames: 'routes.test.cjs' }
+        output: { entryFileNames: '[name].test.cjs' }
       }
     }
   }

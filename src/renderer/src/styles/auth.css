@@ -1,0 +1,106 @@
+/* Экран входа (макеты A1, A2). */
+
+.app-loading {
+  height: 100%;
+  background: var(--auth-bg);
+}
+
+.startup-error {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--auth-bg);
+}
+
+.auth-screen {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  background: var(--auth-bg);
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 394px;
+  max-width: 100%;
+  padding: 26px 28px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-form__title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.auth-form__subtitle {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.auth-form .btn {
+  height: 34px;
+  margin-top: 2px;
+}
+
+.password-row {
+  display: flex;
+  gap: 6px;
+}
+
+.password-row .input {
+  flex: 1;
+}
+
+.password-row__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.password-row__toggle:hover {
+  background: var(--surface-2);
+}
+
+.caps-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.caps-lock__state {
+  font-weight: 500;
+  color: var(--warn-text);
+}
+
+.auth-card__footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--faint);
+}
