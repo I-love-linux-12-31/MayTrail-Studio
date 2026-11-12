@@ -1,20 +1,24 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import {
   IpcChannel,
+  type RouteDetails,
   type RouteExportFormat,
   type RouteExportResult,
+  type RouteSummary,
   type RouteTrack
 } from '@shared/ipc'
 import type { LineString, Position, Route, Segment } from '@shared/model'
 import { getRoute, getSegment, listRoutes, listSegmentsByRoute, listVariantSegments, listVariantsByRoute } from './repository'
+import { handleProtected } from './auth/guard'
 import { buildGpx } from './gpx/exportGpx'
 import { buildKml } from './kml/exportKml'
 import { createKmz } from './kml/kmz'
+import { getRouteDetails, getRouteSummaries } from './routeOverview'
 
 // IPC списка маршрутов и экспорта (ФТ-09 показ архива, ФТ-11). Renderer
 // работает в песочнице: чтение базы, диалог сохранения и запись файла
-// выполняются в основном процессе.
+// выполняются в основном процессе — только после входа по паролю (ФТ-12).
 
 /** Геометрия маршрута, собранная из вариантов и участков. */
 interface RouteGeometry {
@@ -25,14 +29,20 @@ interface RouteGeometry {
 }
 
 export function registerRoutesIpc(): void {
-  ipcMain.handle(IpcChannel.RoutesList, (): Route[] => listRoutes(true))
+  handleProtected(IpcChannel.RoutesList, (): Route[] => listRoutes(true))
 
-  ipcMain.handle(IpcChannel.RoutesTrack, (_event, request: unknown): RouteTrack => {
+  handleProtected(IpcChannel.RoutesOverview, (): RouteSummary[] => getRouteSummaries())
+
+  handleProtected(IpcChannel.RoutesDetails, (_event, request: unknown): RouteDetails => {
+    return getRouteDetails(parseRouteId(request))
+  })
+
+  handleProtected(IpcChannel.RoutesTrack, (_event, request: unknown): RouteTrack => {
     const routeId = parseRouteId(request)
     return { routeId, geometry: getRouteGeometry(routeId).geometry }
   })
 
-  ipcMain.handle(IpcChannel.RoutesExport, async (event, request: unknown): Promise<RouteExportResult> => {
+  handleProtected(IpcChannel.RoutesExport, async (event, request: unknown): Promise<RouteExportResult> => {
     const routeId = parseRouteId(request)
     const route = getRoute(routeId)
     if (!route) throw new Error(`Маршрут не найден: ${routeId}`)

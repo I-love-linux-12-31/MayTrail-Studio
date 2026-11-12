@@ -1,0 +1,205 @@
+import { useEffect, useRef } from 'react'
+import * as L from 'leaflet'
+import type { RouteDetails } from '@shared/ipc'
+import type { LineString, SegmentState } from '@shared/model'
+import { resolveCssColor, type VariantStats } from '../lib/routeStats'
+import { useMap } from './MapView'
+
+// Слои маршрута на карте: варианты, узлы, архивные треки. Рисуются Leaflet
+// внутри MapView и перерисовываются при смене данных, темы или карты.
+
+export interface VariantLayer {
+  stats: VariantStats
+  /** CSS-цвет линии, может быть var(--…). */
+  color: string
+  hidden: boolean
+}
+
+interface RouteLayersProps {
+  details: RouteDetails
+  variants: VariantLayer[]
+  activeVariantId: number | null
+  selectedSegmentId: number | null
+  /** Скрытые варианты пунктиром (макет E9); иначе скрытые не рисуются. */
+  showHiddenDashed: boolean
+  /** Меняется при смене темы — цвета линий берутся из CSS-переменных. */
+  theme: string
+  onSegmentClick: (segmentId: number, variantId: number | null) => void
+  onSegmentContextMenu: (segmentId: number, variantId: number | null, x: number, y: number) => void
+}
+
+/** Состояние участка различается не только цветом (ТЗ 6.3): пунктир и значок. */
+const STATE_MARK: Partial<Record<SegmentState, { svg: string; title: string }>> = {
+  snap_outdated: {
+    title: 'Привязка устарела',
+    svg: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+  },
+  not_matched: {
+    title: 'Не сопоставлен',
+    svg: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
+  }
+}
+
+function stateMarkHtml(svg: string): string {
+  return `<svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`
+}
+
+export function RouteLayers({
+  details,
+  variants,
+  activeVariantId,
+  selectedSegmentId,
+  showHiddenDashed,
+  theme,
+  onSegmentClick,
+  onSegmentContextMenu
+}: RouteLayersProps) {
+  const { map, isCurrent } = useMap()
+  const handlersRef = useRef({ onSegmentClick, onSegmentContextMenu })
+  handlersRef.current = { onSegmentClick, onSegmentContextMenu }
+
+  useEffect(() => {
+    if (!isCurrent(map)) return
+    const group = L.layerGroup()
+    const segmentsById = new Map(details.segments.map(segment => [segment.id, segment]))
+
+    function addSegmentLine(segmentId: number, color: string, options: { weight: number; dashArray?: string; opacity: number }, variantId: number | null): void {
+      const segment = segmentsById.get(segmentId)
+      if (!segment) return
+      const latlngs = segment.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
+      const dash = segment.state === 'not_matched' ? '2 7' : options.dashArray
+      L.polyline(latlngs, { color, weight: options.weight, opacity: options.opacity, dashArray: dash, interactive: false }).addTo(group)
+      // Невидимая широкая линия — чтобы по участку было легко попасть мышью.
+      const hit = L.polyline(latlngs, { color, weight: 14, opacity: 0, interactive: true })
+      hit.on('click', event => {
+        L.DomEvent.stopPropagation(event)
+        handlersRef.current.onSegmentClick(segment.id, variantId)
+      })
+      hit.on('contextmenu', event => {
+        L.DomEvent.preventDefault(event.originalEvent)
+        handlersRef.current.onSegmentContextMenu(segment.id, variantId, event.originalEvent.clientX, event.originalEvent.clientY)
+      })
+      hit.addTo(group)
+    }
+
+    // Подсветка выбранного участка — под линиями.
+    const selected = selectedSegmentId !== null ? segmentsById.get(selectedSegmentId) : undefined
+    if (selected) {
+      L.polyline(
+        selected.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng)),
+        { color: resolveCssColor('var(--accent)'), weight: 12, opacity: 0.25, interactive: false }
+      ).addTo(group)
+    }
+
+    if (variants.length === 0) {
+      // Маршрут без вариантов: участки как есть, серым.
+      const gray = resolveCssColor('var(--line-neighbor)')
+      for (const segment of details.segments) addSegmentLine(segment.id, gray, { weight: 3, opacity: 0.9 }, null)
+    }
+
+    // Активный вариант — поверх остальных.
+    const ordered = [...variants].sort(
+      (a, b) => Number(a.stats.variant.id === activeVariantId) - Number(b.stats.variant.id === activeVariantId)
+    )
+    for (const layer of ordered) {
+      if (layer.hidden && !showHiddenDashed) continue
+      const active = layer.stats.variant.id === activeVariantId
+      const color = resolveCssColor(layer.color)
+      const style = layer.hidden
+        ? { weight: 2.5, dashArray: '8 7', opacity: 0.55 }
+        : { weight: active ? 4 : 3, opacity: active ? 1 : 0.85 }
+      for (const segment of layer.stats.segments) addSegmentLine(segment.segment.id, color, style, layer.stats.variant.id)
+    }
+
+    // Значки состояний участков активного варианта — в середине линии.
+    const active = variants.find(layer => layer.stats.variant.id === activeVariantId)
+    for (const segment of active?.stats.segments ?? []) {
+      const mark = STATE_MARK[segment.segment.state]
+      const coordinates = segment.segment.geometry.coordinates
+      if (!mark || coordinates.length === 0) continue
+      const [lng, lat] = coordinates[Math.floor(coordinates.length / 2)]
+      L.marker([lat, lng], {
+        icon: L.divIcon({ className: 'state-mark', html: stateMarkHtml(mark.svg), iconSize: [20, 20] }),
+        title: mark.title,
+        keyboard: false
+      }).addTo(group)
+    }
+
+    // Узлы активного варианта с подписями «С», «1», «2»…, «Ф».
+    const nodesById = new Map(details.nodes.map(node => [node.id, node]))
+    const activeNodes = active?.stats.nodes ?? []
+    activeNodes.forEach((nodeTime, position) => {
+      const node = nodesById.get(nodeTime.nodeId)
+      if (!node) return
+      const edge = position === 0 || position === activeNodes.length - 1
+      const glyph = position === 0 ? 'С' : position === activeNodes.length - 1 ? 'Ф' : String(position)
+      L.marker([node.lat, node.lng], {
+        icon: L.divIcon({
+          className: `node-marker${edge ? ' node-marker--edge' : ''}`,
+          html: glyph,
+          iconSize: [20, 20]
+        }),
+        title: nodeTime.label,
+        keyboard: false
+      }).addTo(group)
+    })
+
+    group.addTo(map)
+    return () => {
+      group.remove()
+    }
+  }, [map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+
+  return null
+}
+
+interface TrackOverlayProps {
+  geometry: LineString | null
+  color: string
+  /** Подпись у начала (или конца) трека — год. */
+  label?: string
+  labelAtEnd?: boolean
+  dashed?: boolean
+  theme: string
+}
+
+/** Архивный трек поверх карты (ФТ-09, макеты E9, C1). */
+export function TrackOverlay({ geometry, color, label, labelAtEnd, dashed, theme }: TrackOverlayProps) {
+  const { map, isCurrent } = useMap()
+
+  useEffect(() => {
+    if (!isCurrent(map) || geometry === null || geometry.coordinates.length === 0) return
+    const group = L.layerGroup()
+    const resolved = resolveCssColor(color)
+    const latlngs = geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
+    L.polyline(latlngs, {
+      color: resolved,
+      weight: 3,
+      opacity: 0.9,
+      dashArray: dashed ? '7 6' : undefined,
+      interactive: false
+    }).addTo(group)
+    if (label !== undefined) {
+      L.marker(labelAtEnd ? latlngs[latlngs.length - 1] : latlngs[0], {
+        icon: L.divIcon({ className: 'track-label', html: `<span style="background:${resolved}">${label}</span>`, iconSize: [0, 0] }),
+        interactive: false,
+        keyboard: false
+      }).addTo(group)
+    }
+    group.addTo(map)
+    return () => {
+      group.remove()
+    }
+  }, [map, geometry, color, label, labelAtEnd, dashed, theme])
+
+  return null
+}
+
+/** Подогнать карту под линии (маршрут, трек). */
+export function fitToLines(map: L.Map, lines: LineString[]): void {
+  const bounds = L.latLngBounds([])
+  for (const line of lines) {
+    for (const [lng, lat] of line.coordinates) bounds.extend([lat, lng])
+  }
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [60, 60] })
+}

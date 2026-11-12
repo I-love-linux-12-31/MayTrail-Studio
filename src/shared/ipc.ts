@@ -1,13 +1,31 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { LineString, Route, Settings, TileLayer } from './model'
+import type { AuthResult, AuthStatus } from './auth'
+import type {
+  LineString,
+  Node,
+  Route,
+  Segment,
+  SegmentSurface,
+  Settings,
+  TileLayer,
+  Variant,
+  VariantStatus
+} from './model'
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
+  AuthStatus: 'auth:status',
+  AuthCreatePassword: 'auth:create-password',
+  AuthLogin: 'auth:login',
+  AuthLock: 'auth:lock',
+  AuthChangePassword: 'auth:change-password',
   GpxPickFiles: 'gpx:pick-files',
   GpxImportFiles: 'gpx:import-files',
   RoutesList: 'routes:list',
+  RoutesOverview: 'routes:overview',
+  RoutesDetails: 'routes:details',
   RoutesTrack: 'routes:track',
   RoutesExport: 'routes:export',
   TilesGet: 'tiles:get',
@@ -73,6 +91,46 @@ export interface GpxImportReport {
 
 // --- Список маршрутов и экспорт (ФТ-09 показ архива, ФТ-11) ------------------
 
+/** Вариант в сводке маршрута: статус и длина по его участкам. */
+export interface VariantSummary {
+  id: number
+  name: string | null
+  status: VariantStatus
+  /** Сумма длин участков варианта, метры. */
+  lengthM: number
+}
+
+/** Строка списка маршрутов и архива по годам (экран «Маршруты»). */
+export interface RouteSummary {
+  route: Route
+  /** Варианты в порядке создания (id): A, B, C… */
+  variants: VariantSummary[]
+  /** Длина утверждённого варианта, иначе первого, иначе всех участков; null — участков нет. */
+  lengthM: number | null
+  segmentCount: number
+  /** Участков в состоянии «не сопоставлен» (ФТ-10). */
+  notMatchedCount: number
+}
+
+/** Участок с фрагментами покрытия; lengthM всегда заполнена (из кэша или по геометрии). */
+export interface SegmentDetails extends Segment {
+  lengthM: number
+  surfaces: SegmentSurface[]
+}
+
+/** Вариант с упорядоченным списком участков. */
+export interface VariantDetails extends Variant {
+  segmentIds: number[]
+}
+
+/** Полная структура маршрута для редактора: узлы, участки, варианты. */
+export interface RouteDetails {
+  route: Route
+  nodes: Node[]
+  segments: SegmentDetails[]
+  variants: VariantDetails[]
+}
+
 /** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
 export interface RouteTrack {
   routeId: number
@@ -116,15 +174,53 @@ export interface TileCacheStats {
   totalBytes: number
 }
 
-/** API, который preload публикует в `window.maytrail`. */
+// --- Настройки ---------------------------------------------------------------
+
+/** Настройки в том виде, в котором их видит интерфейс: без хэша и соли пароля. */
+export type AppSettings = Omit<Settings, 'passwordHash' | 'passwordSalt'>
+
+/** Поля настроек, которые интерфейс может менять через updateSettings. */
+export type AppSettingsPatch = Partial<
+  Pick<
+    AppSettings,
+    | 'speedAsphalt'
+    | 'speedGround'
+    | 'speedTrail'
+    | 'speedUnknown'
+    | 'snapToleranceM'
+    | 'alignToleranceM'
+    | 'tileCacheLimitMb'
+    | 'autoFallbackOsm'
+  >
+>
+
+/**
+ * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
+ * методов входа (кроме changePassword), до входа по паролю отклоняется
+ * основным процессом (ФТ-12).
+ */
 export interface MayTrailApi {
   getAppInfo(): Promise<AppInfo>
+  /** Задан ли пароль и выполнен ли вход (ФТ-12). */
+  getAuthStatus(): Promise<AuthStatus>
+  /** Первый запуск: создаёт пароль и открывает доступ. */
+  createPassword(password: string): Promise<AuthResult>
+  /** Вход по паролю. */
+  login(password: string): Promise<AuthResult>
+  /** Блокировка: до следующего входа данные недоступны. */
+  lock(): Promise<void>
+  /** Смена пароля (настройки): нужен верный текущий пароль. */
+  changePassword(currentPassword: string, newPassword: string): Promise<AuthResult>
   /** Открывает диалог выбора GPX-файлов (можно несколько); null — выбор отменён. */
   pickGpxFiles(): Promise<GpxPickedFile[] | null>
   /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
   importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
   listRoutes(): Promise<Route[]>
+  /** Сводка всех маршрутов (варианты, длины) — для списка и архива по годам. */
+  getRoutesOverview(): Promise<RouteSummary[]>
+  /** Узлы, участки и варианты маршрута — для редактора. */
+  getRouteDetails(routeId: number): Promise<RouteDetails>
   /** Геометрия одного маршрута для показа на карте. */
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
@@ -138,8 +234,8 @@ export interface MayTrailApi {
   getTileCacheStats(): Promise<TileCacheStats>
   /** Очищает кэш тайлов слоя; без слоя — весь кэш (включая остатки отключённых слоёв). */
   clearTileCache(layer?: TileLayer): Promise<void>
-  /** Настройки приложения (единственная строка в базе). */
-  getSettings(): Promise<Settings>
+  /** Настройки приложения (единственная строка в базе), без данных пароля. */
+  getSettings(): Promise<AppSettings>
   /** Частичное обновление настроек (набор полей ограничен в основном процессе). */
-  updateSettings(patch: Partial<Settings>): Promise<Settings>
+  updateSettings(patch: AppSettingsPatch): Promise<AppSettings>
 }

@@ -1,10 +1,11 @@
 // IPC тайлов подложек (ФТ-01, ФТ-15). Renderer работает в песочнице: байты
 // тайла приходят только отсюда (структурированный клон превращает Buffer в
-// Uint8Array), сетевых запросов из интерфейса нет вовсе (ТЗ, Р-9).
+// Uint8Array), сетевых запросов из интерфейса нет вовсе (ТЗ, Р-9). Карта
+// показывается только после входа, поэтому и тайлы — после входа (ФТ-12).
 
-import { ipcMain } from 'electron'
 import { IpcChannel, type TileCacheStats, type TileResult } from '@shared/ipc'
 import { TILE_LAYERS, type TileLayer } from '@shared/model'
+import { handleProtected } from '../auth/guard'
 import { diskCacheStore } from './diskCache'
 import { tileStatsByLayer } from '../repository/tile'
 import type { TileRequest } from './provider'
@@ -14,11 +15,11 @@ import { getTile } from './tileService'
 const MAX_ZOOM = 22
 
 export function registerTilesIpc(): void {
-  ipcMain.handle(IpcChannel.TilesGet, async (_event, request: unknown): Promise<TileResult> => {
+  handleProtected(IpcChannel.TilesGet, async (_event, request: unknown): Promise<TileResult> => {
     return getTile(parseTileRequest(request))
   })
 
-  ipcMain.handle(IpcChannel.TilesCacheStats, async (): Promise<TileCacheStats> => {
+  handleProtected(IpcChannel.TilesCacheStats, async (): Promise<TileCacheStats> => {
     const sources = tileStatsByLayer()
     let totalTiles = 0
     let totalBytes = 0
@@ -29,7 +30,7 @@ export function registerTilesIpc(): void {
     return { sources, totalTiles, totalBytes }
   })
 
-  ipcMain.handle(IpcChannel.TilesCacheClear, (_event, request: unknown): Promise<void> => {
+  handleProtected(IpcChannel.TilesCacheClear, (_event, request: unknown): Promise<void> => {
     return diskCacheStore.clear(parseCacheClearRequest(request))
   })
 }

@@ -1,89 +1,68 @@
-import { useEffect, useState } from 'react'
-import type { AppInfo, GpxImportReport } from '@shared/ipc'
-import type { Settings } from '@shared/model'
-import { MapView, type MapOverlay } from './components/MapView'
-import { GpxImportDialog } from './components/GpxImportDialog'
-import { SettingsDialog } from './components/SettingsDialog'
+import { useCallback, useEffect, useState } from 'react'
+import type { AuthStatus } from '@shared/auth'
+import type { AppInfo } from '@shared/ipc'
+import { ToastProvider } from './components/Toasts'
+import { Callout } from './components/ui'
+import { describeError } from './lib/format'
+import { AuthScreen } from './screens/auth/AuthScreen'
+import { Workspace } from './screens/workspace/Workspace'
 
-function formatInfo(info: AppInfo): string {
-  return [
-    `v${info.version}`,
-    `Electron ${info.electron}`,
-    `Chromium ${info.chrome}`,
-    `Node ${info.node}`,
-    `SQLite ${info.sqlite}`,
-    `${info.platform}-${info.arch}`
-  ].join(' · ')
-}
+// Корень интерфейса: до входа по паролю — только экран входа (ФТ-12). После
+// блокировки рабочая область размонтируется целиком, вместе со всеми
+// загруженными в интерфейс данными маршрутов.
 
 export function App() {
-  const [info, setInfo] = useState<AppInfo | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [importOpen, setImportOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [overlays, setOverlays] = useState<MapOverlay[]>([])
-  // Флаг авто-переключения подложки (5.3 ТЗ) живёт в App: им пользуются и карта,
-  // и диалог настроек. До загрузки настроек — значение по умолчанию (включён).
-  const [autoFallbackOsm, setAutoFallbackOsm] = useState(true)
+  const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [startupError, setStartupError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const refreshStatus = useCallback(() => {
     window.maytrail
-      .getAppInfo()
-      .then(setInfo)
-      .catch((reason: unknown) => setError(String(reason)))
-    window.maytrail
-      .getSettings()
-      .then(settings => setAutoFallbackOsm(settings.autoFallbackOsm))
-      .catch(() => {
-        // Настройки недоступны (например, база не открылась) — работаем с дефолтом.
-      })
+      .getAuthStatus()
+      .then(setStatus)
+      .catch((reason: unknown) => setStartupError(describeError(reason)))
   }, [])
 
-  // Показ загруженных треков на карте — временная проверка импорта (ФТ-09);
-  // полноценное сравнение с архивом появится вместе с ФТ-10.
-  function handleImportClosed(report: GpxImportReport | null): void {
-    setImportOpen(false)
-    if (report === null) return
-    const imported: MapOverlay[] = []
-    for (const file of report.files) {
-      for (const route of file.routes) {
-        if (route.imported && route.routeId !== null && route.geometry !== null) {
-          imported.push({
-            id: route.routeId,
-            name: route.name,
-            year: route.year,
-            coordinates: route.geometry.coordinates
-          })
-        }
-      }
-    }
-    setOverlays(imported)
-  }
+  useEffect(() => {
+    refreshStatus()
+    window.maytrail
+      .getAppInfo()
+      .then(setAppInfo)
+      .catch(() => {
+        // Версия на экране входа не критична.
+      })
+  }, [refreshStatus])
 
-  // Настройки применяются к карте сразу после сохранения в диалоге.
-  function handleSettingsClosed(updated: Settings | null): void {
-    setSettingsOpen(false)
-    if (updated !== null) setAutoFallbackOsm(updated.autoFallbackOsm)
+  const lock = useCallback(() => {
+    // Экран блокируется в любом случае: даже если основной процесс не ответил,
+    // данные из интерфейса должны исчезнуть.
+    window.maytrail
+      .lock()
+      .catch(() => undefined)
+      .finally(() => setStatus(current => (current === null ? current : { ...current, unlocked: false })))
+  }, [])
+
+  if (startupError !== null) {
+    return (
+      <div className="startup-error">
+        <Callout kind="danger">Не удалось открыть данные приложения: {startupError}</Callout>
+      </div>
+    )
   }
+  if (status === null) return <div className="app-loading" />
 
   return (
-    <div className="app">
-      <header className="app__header">
-        <h1 className="app__title">MayTrail Studio</h1>
-        <span className="app__subtitle">Разработка маршрутов «Майской прогулки»</span>
-        <button type="button" className="btn app__settings" onClick={() => setSettingsOpen(true)}>
-          Настройки
-        </button>
-        <button type="button" className="btn app__import" onClick={() => setImportOpen(true)}>
-          Импорт GPX…
-        </button>
-      </header>
-      <main className="app__map">
-        <MapView overlays={overlays} autoFallbackOsm={autoFallbackOsm} />
-      </main>
-      <footer className="app__status">{info ? formatInfo(info) : (error ?? 'Загрузка…')}</footer>
-      {importOpen && <GpxImportDialog onClose={handleImportClosed} />}
-      {settingsOpen && <SettingsDialog onClose={handleSettingsClosed} />}
-    </div>
+    <ToastProvider>
+      {status.unlocked ? (
+        <Workspace appInfo={appInfo} onLock={lock} />
+      ) : (
+        <AuthScreen
+          hasPassword={status.hasPassword}
+          version={appInfo?.version ?? null}
+          onUnlocked={() => setStatus({ hasPassword: true, unlocked: true })}
+          onStale={refreshStatus}
+        />
+      )}
+    </ToastProvider>
   )
 }

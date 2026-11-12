@@ -1,20 +1,36 @@
 // IPC настроек (ФТ-12, ФТ-13). Renderer работает в песочнице: чтение и запись
-// настроек — только через основной процесс. Через IPC разрешено менять не всё:
-// пароль (ФТ-12) и прочие служебные поля сюда не пускаем.
+// настроек — только через основной процесс и только после входа по паролю.
+// Хэш и соль пароля интерфейсу не отдаются; пароль меняется отдельным
+// каналом с проверкой текущего пароля (src/main/auth).
 
-import { ipcMain } from 'electron'
-import { IpcChannel } from '@shared/ipc'
+import { IpcChannel, type AppSettings, type AppSettingsPatch } from '@shared/ipc'
 import type { Settings } from '@shared/model'
-import { getSettings, updateSettings, type SettingsPatch } from './repository/settings'
+import { handleProtected } from './auth/guard'
+import { getSettings, updateSettings } from './repository/settings'
 import { enforceCacheLimit } from './tiles/diskCache'
 
 /** Границы лимита кэша тайлов, МБ; 0 — кэш не ограничен (ФТ-15). */
 const MAX_CACHE_LIMIT_MB = 1_000_000
 
-export function registerSettingsIpc(): void {
-  ipcMain.handle(IpcChannel.SettingsGet, (): Settings => getSettings())
+/** Границы числовых настроек, которые можно менять из интерфейса. */
+const NUMBER_LIMITS = {
+  // Скорости по типам покрытия, км/ч (ФТ-08, ФТ-13).
+  speedAsphalt: { min: 0.5, max: 30, title: 'Скорость по асфальту', unit: 'км/ч' },
+  speedGround: { min: 0.5, max: 30, title: 'Скорость по грунту', unit: 'км/ч' },
+  speedTrail: { min: 0.5, max: 30, title: 'Скорость по тропе', unit: 'км/ч' },
+  speedUnknown: { min: 0.5, max: 30, title: 'Скорость по неизвестному покрытию', unit: 'км/ч' },
+  // Допуск привязки к тропам (5.1 ТЗ, по умолчанию 25 м).
+  snapToleranceM: { min: 1, max: 200, title: 'Допуск привязки', unit: 'м' },
+  // Допуск сопоставления архива: от 10 до 100 м (5.2 ТЗ).
+  alignToleranceM: { min: 10, max: 100, title: 'Допуск сопоставления', unit: 'м' }
+} as const
 
-  ipcMain.handle(IpcChannel.SettingsUpdate, (_event, patch: unknown): Settings => {
+type NumberField = keyof typeof NUMBER_LIMITS
+
+export function registerSettingsIpc(): void {
+  handleProtected(IpcChannel.SettingsGet, (): AppSettings => toAppSettings(getSettings()))
+
+  handleProtected(IpcChannel.SettingsUpdate, (_event, patch: unknown): AppSettings => {
     const parsed = parseSettingsPatch(patch)
     const updated = updateSettings(parsed)
     // Уменьшение лимита должно вытеснить тайлы сразу, а не при следующей записи
@@ -24,18 +40,28 @@ export function registerSettingsIpc(): void {
         console.error('Вытеснение тайлов по новому лимиту не удалось:', error)
       })
     }
-    return updated
+    return toAppSettings(updated)
   })
 }
 
-function parseSettingsPatch(patch: unknown): SettingsPatch {
+/** Убирает из настроек данные пароля: интерфейсу они не нужны. */
+function toAppSettings(settings: Settings): AppSettings {
+  const { passwordHash: _hash, passwordSalt: _salt, ...rest } = settings
+  return rest
+}
+
+function parseSettingsPatch(patch: unknown): AppSettingsPatch {
   if (typeof patch !== 'object' || patch === null) {
     throw new Error('Некорректный запрос обновления настроек')
   }
   const source = patch as Record<string, unknown>
-  const result: SettingsPatch = {}
+  const result: AppSettingsPatch = {}
 
-  // Разрешено менять только перечисленные поля; остальные молча отбрасываются.
+  // Разрешено менять только перечисленные поля; остальные (в том числе пароль)
+  // молча отбрасываются.
+  for (const field of Object.keys(NUMBER_LIMITS) as NumberField[]) {
+    if (source[field] !== undefined) result[field] = parseNumber(field, source[field])
+  }
   if (source.tileCacheLimitMb !== undefined) {
     result.tileCacheLimitMb = parseCacheLimitMb(source.tileCacheLimitMb)
   }
@@ -46,6 +72,15 @@ function parseSettingsPatch(patch: unknown): SettingsPatch {
     result.autoFallbackOsm = source.autoFallbackOsm
   }
   return result
+}
+
+function parseNumber(field: NumberField, value: unknown): number {
+  const { min, max, title, unit } = NUMBER_LIMITS[field]
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    const format = (n: number) => String(n).replace('.', ',')
+    throw new Error(`${title}: от ${format(min)} до ${format(max)} ${unit}`)
+  }
+  return value
 }
 
 function parseCacheLimitMb(value: unknown): number {

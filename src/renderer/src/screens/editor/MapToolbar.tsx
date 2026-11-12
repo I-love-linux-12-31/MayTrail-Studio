@@ -1,0 +1,94 @@
+import { useEffect } from 'react'
+import { Icon, type IconName } from '../../components/Icon'
+
+// Панель инструментов над картой (макеты E1–E9, C1): выбор, линия, точка,
+// узел, разделение, привязка, сдвиг; отмена и повтор.
+
+export type ToolId = 'select' | 'line' | 'point' | 'node' | 'split' | 'snap' | 'move'
+
+export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string; hint: string }> = {
+  select: { icon: 'mousePointer', label: 'Выбор', key: 'V', hint: '' },
+  line: {
+    icon: 'pencil',
+    label: 'Линия',
+    key: 'D',
+    hint: 'Щелчок — точка · двойной щелчок или Enter — завершить · Esc — отмена'
+  },
+  point: { icon: 'circleDot', label: 'Точка', key: 'P', hint: 'Щелчок по участку — вставить точку · Esc — отмена' },
+  node: { icon: 'gitFork', label: 'Узел', key: 'N', hint: 'Щелчок по участку — создать узел · Esc — отмена' },
+  split: { icon: 'scissors', label: 'Разделить участок', key: 'S', hint: 'Щелчок по участку — разделить · Esc — отмена' },
+  snap: {
+    icon: 'magnet',
+    label: 'Привязать к тропам',
+    key: 'M',
+    hint: 'Щелчок по участку — предложить привязку · геометрия не изменится без подтверждения'
+  },
+  move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Тяните узел или трек · Shift — по оси · Esc — вернуть на место' }
+}
+
+interface MapToolbarProps {
+  tools: ToolId[]
+  active: ToolId
+  onSelect: (tool: ToolId) => void
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
+}
+
+export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, canRedo }: MapToolbarProps) {
+  // Горячие клавиши инструментов — когда фокус не в поле ввода.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+      const tool = tools.find(id => TOOLS[id].key === event.key.toUpperCase() || TOOLS[id].key === codeLetter(event.code))
+      if (tool !== undefined) {
+        event.preventDefault()
+        onSelect(tool)
+      } else if (event.key === 'Escape' && active !== 'select') {
+        onSelect('select')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [tools, active, onSelect])
+
+  return (
+    <div className="map-toolbar" role="toolbar" aria-label="Инструменты">
+      {tools.map(id => {
+        const tool = TOOLS[id]
+        return (
+          <button
+            key={id}
+            type="button"
+            className={`tool${active === id ? ' tool--active' : ''}`}
+            aria-pressed={active === id}
+            aria-label={`${tool.label} (${tool.key})`}
+            data-tip={`${tool.label}  ${tool.key}`}
+            onClick={() => onSelect(id)}
+          >
+            <Icon name={tool.icon} size={16} />
+          </button>
+        )
+      })}
+      <span className="map-toolbar__divider" />
+      <button type="button" className="tool" data-tip="Отменить  Ctrl+Z" aria-label="Отменить" disabled={!canUndo} onClick={onUndo}>
+        <Icon name="undo" size={16} />
+      </button>
+      <button type="button" className="tool" data-tip="Повторить  Ctrl+Y" aria-label="Повторить" disabled={!canRedo} onClick={onRedo}>
+        <Icon name="redo" size={16} />
+      </button>
+    </div>
+  )
+}
+
+/** Буква клавиши независимо от раскладки: KeyD → «D» (на русской раскладке key = «в»). */
+function codeLetter(code: string): string {
+  return code.startsWith('Key') ? code.slice(3) : ''
+}
+
+export function isTyping(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null
+  if (!element) return false
+  return element.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName)
+}

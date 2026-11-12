@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { IpcChannel, type AppInfo } from '@shared/ipc'
+import { registerAuthIpc } from './auth/authIpc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
 import { registerRoutesIpc } from './routesIpc'
@@ -42,6 +43,7 @@ function createMainWindow(): BrowserWindow {
 }
 
 function registerIpcHandlers(): void {
+  // Версия и окружение нужны экрану входа, поэтому доступны без пароля (ФТ-12).
   ipcMain.handle(
     IpcChannel.GetAppInfo,
     (): AppInfo => ({
@@ -90,6 +92,7 @@ if (!app.requestSingleInstanceLock()) {
 
     openDatabase()
     registerIpcHandlers()
+    registerAuthIpc()
     registerGpxIpc()
     registerRoutesIpc()
     registerSettingsIpc()
