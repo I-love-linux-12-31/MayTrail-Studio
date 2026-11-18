@@ -71,6 +71,7 @@ npx electron-builder install-app-deps
 - **Интерфейс работает в Chromium 108.** Vite собирает код под `chrome108`, а TypeScript разрешает только API до ES2022. Не используйте CSS nesting (нужен Chrome 112), `Array.prototype.toSorted` (Chrome 110) и другие возможности новее Chrome 108. Перед добавлением библиотеки проверьте, что она работает в Chromium 108.
 - **Основной процесс работает на Node 16.17.** В нём нет глобального `fetch`. Для HTTP-запросов используйте `net.request` из Electron или модуль `https`.
 - **32-битного Linux нет.** Electron перестал выпускать сборки linux-ia32 начиная с версии 19, поэтому для Linux собирается только x64.
+- **TLS на Windows 7.** Chromium 108 проверяет сертификаты системным верификатором, а хранилище корней Windows 7 SP1 устарело. Поэтому `src/main/index.ts` включает встроенный верификатор Chromium (`--enable-features=ChromeRootStoreUsed` на Windows до app ready) — якоря доверия зашиты в бинарник Electron.
 
 ## 6. Автоматическая сборка релизов (GitHub Actions)
 

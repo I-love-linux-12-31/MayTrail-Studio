@@ -8,6 +8,18 @@ import { registerRoutesIpc } from './routesIpc'
 import { registerSettingsIpc } from './settingsIpc'
 import { registerTilesIpc } from './tiles/tilesIpc'
 
+// На Windows 7 SP1 системное хранилище корневых сертификатов устарело, а
+// Chromium 108 по умолчанию проверяет TLS-цепочки именно им (feature
+// `ChromeRootStoreUsed` из net/base/features.cc выключен по умолчанию) —
+// из-за этого запросы тайлов падают с ошибкой проверки сертификата.
+// Включаем встроенный верификатор Chromium: якоря доверия (Chrome Root
+// Store) зашиты в бинарник Electron, поэтому проверка не зависит от
+// состояния хранилища Windows. Вызывать строго до app ready; на других
+// платформах имя feature просто игнорируется, поэтому guard только win32.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('enable-features', 'ChromeRootStoreUsed')
+}
+
 let mainWindow: BrowserWindow | null = null
 
 function createMainWindow(): BrowserWindow {
