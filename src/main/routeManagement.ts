@@ -51,6 +51,10 @@ export function startFromArchive(sourceId: unknown, routeId: number, doNotSnap: 
 export function manageRoute(routeId: number, req: Record<string, unknown>): void {
   if (!getRoute(routeId)) throw new Error('Маршрут не найден')
   switch (req.kind) {
+    case 'doNotSnap':
+      if (typeof req.value !== 'boolean' || getRoute(routeId)?.isArchive) throw new Error('Откройте рабочий маршрут')
+      updateRoute(routeId, { doNotSnap: req.value })
+      return
     case 'year': {
       const year = req.year
       if (!getRoute(routeId)?.isArchive || typeof year !== 'number' || !Number.isInteger(year) || year < 1900 || year > 2100) {

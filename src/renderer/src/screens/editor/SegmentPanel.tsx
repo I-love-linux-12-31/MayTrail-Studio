@@ -1,15 +1,21 @@
 import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
-import { useToasts } from '../../components/Toasts'
+import type { SnapCandidate } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
 import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
 
-// Свойства участка (макеты E1, E7, E8): длина, время, покрытие, «не
-// привязывать», привязка к тропам. Каркас: изменение свойств и поиск троп
-// появятся вместе с ФТ-06 и ФТ-08.
 
 interface SegmentPanelProps {
+  canEditGeometry: boolean
+  routeDoNotSnap: boolean
+  choices: SnapCandidate[] | null
+  preview: SnapCandidate | null
+  onChoose: (index: number) => void
+  onSearch: () => void
+  onCancel: () => void
+  onApply: () => void
+  onSkip: (value: boolean) => void
   segment: SegmentStats
   variantLetter: string
   snapToleranceM: number
@@ -19,8 +25,8 @@ interface SegmentPanelProps {
   onOpenSnapSettings: () => void
 }
 
-export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings }: SegmentPanelProps) {
-  const toasts = useToasts()
+export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings, canEditGeometry, routeDoNotSnap, choices, preview, onChoose, onSearch, onCancel, onApply, onSkip }: SegmentPanelProps) {
+  const excluded = routeDoNotSnap || segment.segment.doNotSnap
   const { state } = segment.segment
   const fragments = segment.reversed ? [...segment.segment.surfaces].reverse() : segment.segment.surfaces
 
@@ -78,62 +84,34 @@ export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSu
         <div className="prop-row">
           <span>Не привязывать</span>
           <Toggle
-            checked={segment.segment.doNotSnap}
+            checked={excluded} disabled={!canEditGeometry || routeDoNotSnap}
             label="Не привязывать"
-            onChange={() => toasts.notImplemented('Не привязывать')}
+            onChange={onSkip}
           />
         </div>
       </div>
 
-      {state === 'snapped' && (
-        <div className="snap-box">
-          <div className="snap-box__title">
-            <Icon name="link" size={15} />
-            Привязан к тропе
-          </div>
-          <p>Геометрия участка совпадает с дорогой или тропой OpenStreetMap.</p>
+      <div className="snap-box">
+        <div className="snap-box__title"><Icon name="magnet" size={15} />
+          {state === 'snapped' ? 'Привязан к тропе' : state === 'snap_outdated' ? 'Привязка устарела' : 'Привязка к тропам'}
         </div>
-      )}
-      {state === 'snap_outdated' && (
-        <div className="snap-box snap-box--warning">
-          <div className="snap-box__title">
-            <Icon name="alertTriangle" size={15} />
-            Привязка устарела
-          </div>
-          <p>Узел участка сдвинут. Система предложит перепривязку — геометрия не изменится без подтверждения.</p>
-          <Button small icon="magnet" onClick={() => toasts.notImplemented('Перепривязать участок')}>
-            Перепривязать
-          </Button>
-        </div>
-      )}
-      {state === 'not_matched' && (
-        <div className="snap-box snap-box--warning">
-          <div className="snap-box__title">
-            <Icon name="helpCircle" size={15} />
-            Не сопоставлен
-          </div>
-          <p>Пары в пределах допуска не нашлось. Выровняйте участок ручным сдвигом в «Сравнении с архивом».</p>
-        </div>
-      )}
-      {state === 'not_snapped' && (
-        <div className="snap-box">
-          <div className="snap-box__title">
-            <Icon name="search" size={15} />
-            Привязка к тропам
-          </div>
-          <p>
-            Система предложит ближайшую дорогу или тропу OSM в пределах {snapToleranceM} м. Пунктир на карте —
-            предпросмотр; геометрия не изменится без подтверждения.
-          </p>
-          <Button small icon="magnet" onClick={() => toasts.notImplemented('Привязать к тропам')}>
-            Найти тропу рядом
-          </Button>
-          <button type="button" className="link-btn snap-box__link" onClick={onOpenSnapSettings}>
-            Допуск можно изменить в настройках
-            <Icon name="arrowRight" size={13} />
-          </button>
-        </div>
-      )}
+        {excluded ? <p>{routeDoNotSnap ? 'Привязка отключена у маршрута.' : 'Привязка отключена у участка.'}</p> : <>
+          {choices === null ? <Button small disabled={!canEditGeometry} onClick={onSearch}>
+            {state === 'snap_outdated' ? 'Перепривязать' : 'Найти тропу рядом'}
+          </Button> : <>
+            {choices.length === 0 && <p>Тропа рядом не найдена. Можно включить «Не привязывать» для этого участка.</p>}
+            {choices.map((choice, index) => <label className="check-row" key={choice.osmId}>
+              <input type="radio" name="snap-choice" checked={preview === choice} onChange={() => onChoose(index)} />
+              {choice.name} · отклонение {Math.round(choice.deviationM)} м · {Math.round(choice.lengthM)} м
+            </label>)}
+            {preview && <p>{preview.partial ? 'Совпала часть участка. Остальное сохранится без привязки.' : 'Пунктиром показан предложенный путь.'}
+              {' '}Длина: {Math.round(segment.lengthM)} → {Math.round(preview.lengthM)} м.</p>}
+            {preview && <Button small variant="primary" disabled={!canEditGeometry} onClick={onApply}>Применить привязку</Button>}
+            <Button small onClick={onCancel}>Отмена</Button>
+          </>}
+          <button type="button" className="link-btn snap-box__link" onClick={onOpenSnapSettings}>Допуск {snapToleranceM} м · Настройки</button>
+        </>}
+      </div>
     </section>
   )
 }

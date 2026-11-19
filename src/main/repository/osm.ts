@@ -79,3 +79,7 @@ export function listOsmWaysInBounds(bounds: Bbox): OsmWay[] {
     .all(bounds.maxLng, bounds.minLng, bounds.maxLat, bounds.minLat) as OsmWayRow[]
   return rows.map(mapOsmWay)
 }
+
+export function getOsmSurface(osmId: string): Surface | undefined {
+  return openDatabase().prepare('SELECT surface FROM osm_way WHERE osm_id = ?').pluck().get(osmId) as Surface | undefined
+}

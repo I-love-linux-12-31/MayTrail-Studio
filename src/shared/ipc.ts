@@ -1,6 +1,7 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
+import type { District, OsmDownloadStatus, SnapCandidate } from './osm'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
@@ -18,6 +19,11 @@ import type {
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
+  OsmStatus: 'osm:status',
+  OsmDownload: 'osm:download',
+  OsmStop: 'osm:stop',
+  OsmLines: 'osm:lines',
+  OsmSearch: 'osm:search',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
   AuthLogin: 'auth:login',
@@ -145,7 +151,7 @@ export type VariantAction =
   | { kind: 'rename'; name: string }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
-export type RouteAction = { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
+export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
 
 export type BranchAnchor =
   | { variantId: number; nodeId: number; index: number }
@@ -179,6 +185,9 @@ export interface EditorDetails extends RouteDetails {
 }
 
 export type SegmentEdit =
+  | { kind: 'applySnap'; candidate: SnapCandidate }
+  | { kind: 'resetOsmSurface'; expectedSurfaceIds: number[] }
+  | { kind: 'doNotSnap'; value: boolean }
   | { kind: 'surface'; surface: Surface; range?: [number, number]; expectedSurfaceIds: number[]; confirmedVariantId?: number }
   | { kind: 'insert' | 'move' | 'split'; index: number; point: Position }
   | { kind: 'remove'; index: number }
@@ -257,6 +266,7 @@ export type AppSettingsPatch = Partial<
     | 'alignToleranceM'
     | 'tileCacheLimitMb'
     | 'autoFallbackOsm'
+    | 'suggestResnap'
   >
 >
 
@@ -266,6 +276,12 @@ export type AppSettingsPatch = Partial<
  * основным процессом (ФТ-12).
  */
 export interface MayTrailApi {
+  osmLines(bounds: District): Promise<LineString[]>
+  osmStatus(): Promise<OsmDownloadStatus>
+  downloadOsm(district: District): Promise<OsmDownloadStatus>
+  stopOsm(): Promise<OsmDownloadStatus>
+  findSnap(segmentId: number): Promise<SnapCandidate[]>
+
   getAppInfo(): Promise<AppInfo>
   /** Задан ли пароль и выполнен ли вход (ФТ-12). */
   getAuthStatus(): Promise<AuthStatus>

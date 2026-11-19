@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { IpcChannel, type AppInfo } from '@shared/ipc'
+import { registerOsmIpc, stopOsmDownload } from './osm/osmIpc'
 import { registerAuthIpc } from './auth/authIpc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
@@ -106,6 +107,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers()
     registerAuthIpc()
     registerGpxIpc()
+    registerOsmIpc()
     registerRoutesIpc()
     registerSettingsIpc()
     registerTilesIpc()
@@ -117,6 +119,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('will-quit', () => {
+    stopOsmDownload()
     closeDatabase()
   })
 }

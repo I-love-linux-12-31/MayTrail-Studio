@@ -185,6 +185,7 @@ interface SegmentRow {
   length_m: number | null
   do_not_snap: number
   state: string
+  osm_way_id: string | null
   created_at: string
   updated_at: string
 }
@@ -199,6 +200,7 @@ function mapSegment(row: SegmentRow): Segment {
     lengthM: row.length_m,
     doNotSnap: toBoolean(row.do_not_snap),
     state: row.state as SegmentState,
+    osmWayId: row.osm_way_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -212,6 +214,7 @@ export interface SegmentInput {
   lengthM?: number | null
   doNotSnap?: boolean
   state?: SegmentState
+  osmWayId?: string | null
 }
 
 export interface SegmentPatch {
@@ -221,6 +224,7 @@ export interface SegmentPatch {
   lengthM?: number | null
   doNotSnap?: boolean
   state?: SegmentState
+  osmWayId?: string | null
 }
 
 export function listSegmentsByRoute(routeId: number): Segment[] {
@@ -236,8 +240,8 @@ export function getSegment(id: number): Segment | undefined {
 export function createSegment(input: SegmentInput): Segment {
   const db = openDatabase()
   const insertSegment = db.prepare(
-    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state, osm_way_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   )
   const insertRtree = db.prepare(
     'INSERT INTO segment_rtree (id, min_lng, max_lng, min_lat, max_lat) VALUES (?, ?, ?, ?, ?)'
@@ -250,7 +254,8 @@ export function createSegment(input: SegmentInput): Segment {
       stringifyLineString(input.geometry),
       input.lengthM ?? null,
       toInteger(input.doNotSnap ?? false),
-      input.state ?? 'not_snapped'
+      input.state ?? 'not_snapped',
+      input.osmWayId ?? null
     )
     const segmentId = Number(result.lastInsertRowid)
     const bbox = bboxOf(input.geometry)
@@ -279,6 +284,10 @@ export function updateSegment(id: number, patch: SegmentPatch): Segment | undefi
   if (patch.doNotSnap !== undefined) {
     fields.push('do_not_snap = ?')
     values.push(toInteger(patch.doNotSnap))
+  }
+  if (patch.osmWayId !== undefined) {
+    fields.push('osm_way_id = ?')
+    values.push(patch.osmWayId)
   }
   if (patch.state !== undefined) {
     fields.push('state = ?')

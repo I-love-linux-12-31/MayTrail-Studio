@@ -65,6 +65,10 @@ function parseSettingsPatch(patch: unknown): AppSettingsPatch {
   if (source.tileCacheLimitMb !== undefined) {
     result.tileCacheLimitMb = parseCacheLimitMb(source.tileCacheLimitMb)
   }
+  if (source.suggestResnap !== undefined) {
+    if (typeof source.suggestResnap !== 'boolean') throw new Error('Некорректная настройка перепривязки')
+    result.suggestResnap = source.suggestResnap
+  }
   if (source.autoFallbackOsm !== undefined) {
     if (typeof source.autoFallbackOsm !== 'boolean') {
       throw new Error('Некорректное значение настройки: autoFallbackOsm')

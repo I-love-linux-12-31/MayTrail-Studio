@@ -62,6 +62,7 @@ runMigrations(db)
 | `id` | INTEGER PK | всегда 1 |
 | `speed_asphalt` / `speed_ground` / `speed_trail` / `speed_unknown` | REAL | скорости по типам покрытия, км/ч |
 | `snap_tolerance_m` | REAL | допуск привязки к тропам, м (по умолч. 25) |
+| `suggest_resnap` | INTEGER 0/1 | предлагать перепривязку после сдвига узла |
 | `align_tolerance_m` | REAL | допуск выравнивания архива, м (по умолч. 30) |
 | `district_min_lat` … `district_max_lng` | REAL | границы района для выгрузки OSM |
 | `tile_cache_limit_mb` | INTEGER | лимит кэша подложек, МБ (по умолч. 2048 = 2 ГБ; 0 — без ограничения) |
@@ -108,6 +109,7 @@ runMigrations(db)
 | `geometry` | TEXT | GeoJSON `LineString` |
 | `length_m` | REAL NULL | длина в метрах (ФТ-07) |
 | `do_not_snap` | INTEGER 0/1 | «не привязывать» для участка |
+| `osm_way_id` | TEXT NULL | идентификатор дороги, выбранной при привязке |
 | `state` | TEXT CHECK | `snapped` / `not_snapped` / `snap_outdated` / `not_matched` |
 | `created_at`, `updated_at` | TEXT | |
 
@@ -186,6 +188,11 @@ WHERE status = 'approved'` гарантирует «один утверждён�
 | `id` | INTEGER PK | всегда 1 |
 | `loaded` | INTEGER 0/1 | данные загружены |
 | `updated_at` | TEXT NULL | время последней выгрузки |
+| `district` | TEXT NULL | границы загруженного района в JSON |
+
+### `osm_download_part` — незавершённая загрузка
+
+По одному ответу на часть района. При продолжении приложение запрашивает оставшиеся части. После загрузки последней части оно заменяет дороги и очищает промежуточные записи в одной транзакции.
 
 ### `tile` — кэш подложек (ФТ-15)
 

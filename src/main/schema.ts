@@ -155,6 +155,12 @@ const MIGRATIONS: readonly string[] = [
   DELETE FROM tile WHERE layer = 'yandex_map';
   ALTER TABLE settings ADD COLUMN auto_fallback_osm INTEGER NOT NULL DEFAULT 1;
   UPDATE settings SET tile_cache_limit_mb = 2048 WHERE tile_cache_limit_mb = 512;
+  `,
+  `
+  ALTER TABLE osm_meta ADD COLUMN district TEXT;
+  ALTER TABLE settings ADD COLUMN suggest_resnap INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE segment ADD COLUMN osm_way_id TEXT;
+  CREATE TABLE osm_download_part (district TEXT NOT NULL, part INTEGER PRIMARY KEY, ways TEXT NOT NULL);
   `
 ]
 

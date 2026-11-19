@@ -4,6 +4,11 @@ import { IpcChannel, type MayTrailApi } from '@shared/ipc'
 // Preload работает в песочнице (sandbox: true): доступны только electron и
 // ограниченный набор модулей Node. Вся работа с диском и SQLite — в основном процессе.
 const api: MayTrailApi = {
+  osmLines: area => ipcRenderer.invoke(IpcChannel.OsmLines, area),
+  osmStatus: () => ipcRenderer.invoke(IpcChannel.OsmStatus),
+  downloadOsm: district => ipcRenderer.invoke(IpcChannel.OsmDownload, district),
+  stopOsm: () => ipcRenderer.invoke(IpcChannel.OsmStop),
+  findSnap: id => ipcRenderer.invoke(IpcChannel.OsmSearch, id),
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),

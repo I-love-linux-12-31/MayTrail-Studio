@@ -1,3 +1,4 @@
+import { testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
@@ -217,6 +218,8 @@ function testDeleteSharedSegment(): void {
 }
 
 async function run(): Promise<void> {
+  await withTestDatabase(testOsm)
+  console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
   await withTestDatabase(testArchiveImport)
   console.log('OK: импорт папки, годы, разрывы и дубликаты точек, независимый маршрут из архива')
   await withTestDatabase(testVariantExport)

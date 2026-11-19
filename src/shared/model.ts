@@ -79,6 +79,7 @@ export interface Segment {
   lengthM: number | null
   doNotSnap: boolean
   state: SegmentState
+  osmWayId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -152,6 +153,7 @@ export interface Settings {
   // Автоматически переключаться на OpenStreetMap, когда подложка стабильно
   // не отвечает по сети (5.3 ТЗ); если выключено — остаёмся на выбранном
   // слое с серыми тайлами «нет в кэше».
+  suggestResnap: boolean
   autoFallbackOsm: boolean
   passwordHash: string | null
   passwordSalt: string | null

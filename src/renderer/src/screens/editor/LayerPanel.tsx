@@ -25,6 +25,8 @@ export const BASEMAP_TITLE: Record<TileLayer, string> = {
 }
 
 interface LayerPanelProps {
+  showRoads: boolean
+  onRoads: (show: boolean) => void
   layer: TileLayer
   onLayer: (layer: TileLayer) => void
   /** Слои, отключённые после сбоя сети (5.3 ТЗ). */
@@ -85,8 +87,8 @@ export function LayerPanel(props: LayerPanelProps) {
       <div className="layer-panel__divider" />
       <div className="section-label">Слои</div>
       <div className="layer-panel__group">
-        <label className="check-row is-disabled" title="Появится вместе с загрузкой данных OSM (ФТ-13)">
-          <input type="checkbox" disabled />
+        <label className="check-row" title="Локальные дороги отображаются при масштабе от 13">
+          <input type="checkbox" checked={props.showRoads} onChange={e => props.onRoads(e.target.checked)} />
           Тропы и дороги OSM
         </label>
         <div className="check-row layer-panel__archive">

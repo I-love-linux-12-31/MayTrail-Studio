@@ -110,7 +110,7 @@ export function NewRouteDialog({ sources, archive, initialSource, onCreated, onC
         <div className="setting-inline">
           <div>
             <div className="setting-inline__title">Не привязывать к тропам</div>
-            <div className="setting-inline__hint">Для всего маршрута. Можно менять для отдельных участков.</div>
+            <div className="setting-inline__hint">Отключает поиск троп для всех участков этого маршрута.</div>
           </div>
           <Toggle checked={doNotSnap} onChange={setDoNotSnap} label="Не привязывать к тропам" />
         </div>

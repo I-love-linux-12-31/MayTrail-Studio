@@ -6,7 +6,8 @@ import {
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
-import { editSurface } from './surfaceEditing'
+import { applySnap } from './osm/snapping'
+import { editSurface, resetOsmSurface } from './surfaceEditing'
 import { splitSegment } from './routeTopology'
 
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
@@ -37,6 +38,18 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
+    if (request.kind === 'resetOsmSurface') {
+      resetOsmSurface(segment, request.expectedSurfaceIds)
+      return
+    }
+    if (request.kind === 'applySnap') {
+      applySnap(segment, owners, request.candidate)
+      return
+    }
+    if (request.kind === 'doNotSnap' && typeof request.value === 'boolean') {
+      updateSegment(segment.id, { doNotSnap: request.value })
+      return
+    }
     const index = request.index
     if (typeof index !== 'number' || !Number.isInteger(index) || index <= 0 || index >= points.length) {
       throw new Error('Выберите промежуточную точку или ребро линии')

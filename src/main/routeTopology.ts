@@ -31,7 +31,7 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
   updateSegment(segment.id, { endNodeId: node.id, geometry: { type: 'LineString', coordinates: left }, lengthM: leftM })
   const tail = createSegment({
     routeId: segment.routeId, startNodeId: node.id, endNodeId: segment.endNodeId,
-    geometry: { type: 'LineString', coordinates: right }, lengthM: rightM, state: segment.state, doNotSnap: segment.doNotSnap
+    geometry: { type: 'LineString', coordinates: right }, lengthM: rightM, state: segment.state, osmWayId: segment.osmWayId, doNotSnap: segment.doNotSnap
   })
   for (const surface of listSurfacesBySegment(segment.id)) {
     if (surface.toM <= leftM) continue
@@ -43,7 +43,7 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
     path.ids.splice(path.i, 1, ...(path.reversed ? [tail.id, segment.id] : [segment.id, tail.id]))
     setVariantSegments(path.variantId, path.ids)
   }
-  return node
+  return { node, tail }
 }
 
 /** Ответвление наследует ссылки на участки исходного варианта вплоть до выбранного узла. */
@@ -65,7 +65,7 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position) 
     }
     const owners = details.variants.filter(v => v.segmentIds.includes(segment.id))
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
-    const node = splitSegment(segment, owners, edgeIndex, start)
+    const { node } = splitSegment(segment, owners, edgeIndex, start)
     const prefix = listVariantSegments(variant.id).slice(0, position + 1).map(link => link.segmentId)
     return { node, prefix }
   }
