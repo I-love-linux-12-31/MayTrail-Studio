@@ -45,6 +45,7 @@ function locateEdge(map: L.Map, vertices: L.LatLng[], event: L.LeafletMouseEvent
 
 interface RouteLayersProps {
   interactive?: boolean
+  differences: boolean
   moveNodes: boolean
   onNodeMenu: (index: number, x: number, y: number, contextMenu: boolean) => void
   onNodeMove: (nodeId: number, point: Position, distanceM: number) => void
@@ -77,7 +78,7 @@ function stateMarkHtml(svg: string): string {
 }
 
 export function RouteLayers({
-  interactive = true, moveNodes, onNodeMove, onNodeMenu,
+  interactive = true, differences, moveNodes, onNodeMove, onNodeMenu,
   details,
   variants,
   activeVariantId,
@@ -135,14 +136,19 @@ export function RouteLayers({
     const ordered = [...variants].sort(
       (a, b) => Number(a.stats.variant.id === activeVariantId) - Number(b.stats.variant.id === activeVariantId)
     )
+    const shared = differences ? new Set(variants[0]?.stats.variant.segmentIds.filter(id =>
+      variants.every(layer => layer.stats.variant.segmentIds.includes(id)))) : null
     for (const layer of ordered) {
-      if (layer.hidden && !showHiddenDashed) continue
+      if (!differences && layer.hidden && !showHiddenDashed) continue
       const active = layer.stats.variant.id === activeVariantId
       const color = resolveCssColor(layer.color)
       const style = layer.hidden
         ? { weight: 2.5, dashArray: '8 7', opacity: 0.55 }
         : { weight: active ? 4 : 3, opacity: active ? 1 : 0.85 }
-      for (const segment of layer.stats.segments) addSegmentLine(segment.segment.id, color, style, layer.stats.variant.id)
+      for (const id of layer.stats.variant.segmentIds) {
+        const lineStyle = shared ? (shared.has(id) ? { weight: 2, opacity: 0.25 } : { weight: 6, opacity: 1 }) : style
+        addSegmentLine(id, color, lineStyle, layer.stats.variant.id)
+      }
     }
 
     // Значки состояний участков активного варианта — в середине линии.
@@ -193,7 +199,7 @@ export function RouteLayers({
     return () => {
       group.remove()
     }
-  }, [interactive, moveNodes, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, differences, moveNodes, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
 
   return null
 }

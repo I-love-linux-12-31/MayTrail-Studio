@@ -702,6 +702,15 @@
   font-size: 18px;
 }
 
+.surface-fragments {
+  margin: 0;
+  padding-inline-start: 18px;
+  color: var(--text-2);
+  font-size: 12px;
+  max-height: 8em;
+  overflow-y: auto;
+}
+
 .side-panel__rows {
   display: flex;
   flex-direction: column;
@@ -789,6 +798,10 @@
 .stats-table td {
   height: 32px;
   text-align: right;
+}
+
+.compare-table-scroll {
+  overflow-x: auto;
 }
 
 .stats-table--compare td {

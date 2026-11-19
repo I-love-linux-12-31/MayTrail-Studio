@@ -6,6 +6,7 @@ import {
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
+import { editSurface } from './surfaceEditing'
 import { splitSegment } from './routeTopology'
 
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
@@ -19,6 +20,10 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     const active = owners.find(v => v.id === request.variantId)
     if (owners.length && !active) throw new Error('Участок отсутствует в выбранном варианте')
 
+    if (request.kind === 'surface') {
+      editSurface(segment, owners, active, request)
+      return
+    }
     if (request.kind === 'deleteSegment') {
       if (active && active.status !== 'draft') throw new Error('Редактировать можно только черновик')
       const db = openDatabase()

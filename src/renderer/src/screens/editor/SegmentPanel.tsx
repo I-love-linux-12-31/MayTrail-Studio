@@ -1,4 +1,4 @@
-import { SURFACES } from '@shared/model'
+import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
 import { Button, IconButton, Toggle } from '../../components/ui'
@@ -14,13 +14,15 @@ interface SegmentPanelProps {
   variantLetter: string
   snapToleranceM: number
   onClose: () => void
+  canEditSurface: boolean
+  onSurface: (surface?: Surface) => void
   onOpenSnapSettings: () => void
 }
 
-export function SegmentPanel({ segment, variantLetter, snapToleranceM, onClose, onOpenSnapSettings }: SegmentPanelProps) {
+export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings }: SegmentPanelProps) {
   const toasts = useToasts()
   const { state } = segment.segment
-  const source = segment.manualSurface ? 'вручную' : 'из OSM'
+  const fragments = segment.reversed ? [...segment.segment.surfaces].reverse() : segment.segment.surfaces
 
   return (
     <section className="side-panel floating" aria-label="Свойства участка">
@@ -52,17 +54,27 @@ export function SegmentPanel({ segment, variantLetter, snapToleranceM, onClose, 
           <span>Покрытие</span>
           <select
             className="select prop-row__control"
-            value={segment.mainSurface}
-            onChange={() => toasts.notImplemented('Покрытие участка')}
+            disabled={!canEditSurface}
+            value={segment.mixedSurface ? '' : segment.mainSurface}
+            onChange={e => onSurface(e.target.value as Surface)}
           >
+            {segment.mixedSurface && <option value="" disabled>Смешанное</option>}
             {SURFACES.map(surface => (
               <option key={surface} value={surface}>
                 {SURFACE_TITLE[surface]}
-                {surface === segment.mainSurface && surface !== 'unknown' ? ` · ${source}` : ''}
+                {surface === segment.mainSurface && !segment.mixedSurface ? ` · ${segment.surfaceSource}` : ''}
               </option>
             ))}
           </select>
         </label>
+        {fragments.length > 0 && <ul className="surface-fragments">
+          {fragments.map(f => {
+            const from = segment.reversed ? segment.lengthM - f.toM : f.fromM
+            const to = segment.reversed ? segment.lengthM - f.fromM : f.toM
+            return <li key={f.id}>{Math.round(from)}–{Math.round(to)} м · {SURFACE_TITLE[f.surface]} · {f.source === 'manual' ? 'вручную' : 'OSM'}</li>
+          })}
+        </ul>}
+        <Button small disabled={!canEditSurface} onClick={() => onSurface()}>Задать для части участка…</Button>
         <div className="prop-row">
           <span>Не привязывать</span>
           <Toggle

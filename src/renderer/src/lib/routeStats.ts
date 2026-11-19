@@ -50,8 +50,9 @@ export interface SegmentStats {
   meters: SurfaceMeters
   /** Самое протяжённое покрытие участка — для подписи в списке. */
   mainSurface: Surface
-  /** Покрытие задано вручную хотя бы на части участка. */
-  manualSurface: boolean
+  mixedSurface: boolean
+  surfaceSource: string
+  reversed: boolean
 }
 
 export interface NodeTime {
@@ -89,6 +90,13 @@ export function surfaceMeters(segment: SegmentDetails): SurfaceMeters {
   }
   meters.unknown += Math.max(0, segment.lengthM - covered)
   return meters
+}
+
+function surfaceSourceLabel(segment: SegmentDetails): string {
+  const sources = new Set(segment.surfaces.map(f => f.source))
+  if (sources.size > 1) return 'OSM и вручную'
+  if (sources.has('manual')) return 'вручную'
+  return sources.has('osm') ? 'из OSM' : 'нет данных'
 }
 
 export function hoursFor(meters: SurfaceMeters, speeds: Speeds): number {
@@ -139,7 +147,9 @@ export function computeVariantStats(
       hours: segmentHours,
       meters: segmentMeters,
       mainSurface: mainSurfaceOf(segmentMeters),
-      manualSurface: segment.surfaces.some(fragment => fragment.source === 'manual')
+      mixedSurface: SURFACES.filter(type => segmentMeters[type] > 0).length > 1,
+      surfaceSource: surfaceSourceLabel(segment),
+      reversed: nodeIds[position] !== segment.startNodeId
     }
   })
 

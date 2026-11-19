@@ -72,6 +72,6 @@ function summarizeRoute(route: Route): RouteSummary {
 }
 
 /** Длина участка: кэш из базы, а если его нет — по геометрии. */
-function segmentLengthM(segment: Segment): number {
+export function segmentLengthM(segment: Segment): number {
   return segment.lengthM ?? polylineLengthM(segment.geometry.coordinates)
 }

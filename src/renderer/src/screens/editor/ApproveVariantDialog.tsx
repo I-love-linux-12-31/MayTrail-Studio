@@ -1,44 +1,20 @@
 import { Icon } from '../../components/Icon'
 import type { VariantLayer } from '../../components/MapLayers'
-import { useToasts } from '../../components/Toasts'
-import { Button, Callout, LineSwatch, Modal, StatusPill } from '../../components/ui'
+import { ActionDialog } from '../../components/ActionDialog'
+import { Callout, LineSwatch, StatusPill } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
-
-// E5 · Утверждение варианта (ФТ-05): утверждённый вариант на маршрут один,
-// прежний после подтверждения становится черновиком. Каркас: само утверждение
-// появится вместе с правкой маршрута.
 
 interface ApproveVariantDialogProps {
   target: VariantLayer
   current: VariantLayer | undefined
+  onApprove: () => Promise<void>
   onClose: () => void
 }
 
-export function ApproveVariantDialog({ target, current, onClose }: ApproveVariantDialogProps) {
-  const toasts = useToasts()
+export function ApproveVariantDialog({ target, current, onApprove, onClose }: ApproveVariantDialogProps) {
   return (
-    <Modal
-      title={`Утвердить вариант ${target.stats.letter}?`}
-      onClose={onClose}
-      width={480}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            icon="checkCircle"
-            onClick={() => {
-              toasts.notImplemented('Утвердить вариант')
-              onClose()
-            }}
-          >
-            Утвердить {target.stats.letter}
-          </Button>
-        </>
-      }
-    >
+    <ActionDialog title={`Утвердить вариант ${target.stats.letter}?`} submitLabel={`Утвердить ${target.stats.letter}`}
+      onSubmit={onApprove} onClose={onClose}>
       <div className="form-stack">
         <p className="muted">
           Утверждённый вариант на маршрут может быть только один.
@@ -53,7 +29,7 @@ export function ApproveVariantDialog({ target, current, onClose }: ApproveVarian
           вариант.
         </Callout>
       </div>
-    </Modal>
+    </ActionDialog>
   )
 }
 

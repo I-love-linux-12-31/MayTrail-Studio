@@ -13,6 +13,9 @@ import { SurfaceBar } from './EditorSidebar'
 export type StatsTab = 'variant' | 'compare'
 
 interface StatsPanelProps {
+  differences: boolean
+  onChooseVariants?: () => void
+  onToggleDifferences: () => void
   tab: StatsTab
   onTab: (tab: StatsTab) => void
   active: VariantStats
@@ -22,12 +25,13 @@ interface StatsPanelProps {
   onEditSpeeds: () => void
 }
 
-export function StatsPanel({ tab, onTab, active, variants, speeds, onClose, onEditSpeeds }: StatsPanelProps) {
-  const letters = variants.map(layer => layer.stats.letter).join(' · ')
+export function StatsPanel({ tab, onTab, active, variants, speeds, differences, onChooseVariants, onToggleDifferences, onClose, onEditSpeeds }: StatsPanelProps) {
+  const letters = variants.length > 4 ? `(${variants.length})` : variants.map(layer => layer.stats.letter).join(' · ')
   return (
     <section className="side-panel side-panel--wide floating" aria-label="Статистика">
       <div className="side-panel__head">
         <h2 className="side-panel__title side-panel__title--large">Статистика</h2>
+        {onChooseVariants && <IconButton icon="gitCompare" label="Выбрать варианты для сравнения" onClick={onChooseVariants} />}
         <IconButton icon="x" label="Закрыть" onClick={onClose} />
       </div>
       <div className="segmented">
@@ -53,7 +57,7 @@ export function StatsPanel({ tab, onTab, active, variants, speeds, onClose, onEd
       {tab === 'variant' || variants.length < 2 ? (
         <VariantStatsView stats={active} speeds={speeds} onEditSpeeds={onEditSpeeds} />
       ) : (
-        <CompareView variants={variants} />
+        <CompareView variants={variants} differences={differences} onToggle={onToggleDifferences} />
       )}
     </section>
   )
@@ -152,7 +156,7 @@ function VariantStatsView({ stats, speeds, onEditSpeeds }: { stats: VariantStats
   )
 }
 
-function CompareView({ variants }: { variants: VariantLayer[] }) {
+function CompareView({ variants, differences, onToggle }: { variants: VariantLayer[]; differences: boolean; onToggle: () => void }) {
   const toasts = useToasts()
   const rows: { label: string; values: string[]; warn?: (index: number) => boolean }[] = [
     { label: 'Длина, км', values: variants.map(layer => formatKm(layer.stats.lengthM)) },
@@ -188,47 +192,49 @@ function CompareView({ variants }: { variants: VariantLayer[] }) {
   return (
     <>
       <div className="stats-block stats-block--grow">
-        <table className="stats-table stats-table--compare">
-          <thead>
-            <tr>
-              <th />
-              {variants.map(layer => (
-                <th key={layer.stats.variant.id}>
-                  <div className="compare-head">
-                    <span>
-                      <LineSwatch color={layer.color} /> {layer.stats.letter}
-                    </span>
-                    <span className="compare-head__name">{layer.stats.title}</span>
-                  </div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(row => (
-              <tr key={row.label}>
-                <td>{row.label}</td>
-                {row.values.map((value, index) => (
-                  <td key={index} className={`mono${row.warn?.(index) ? ' text-warn' : ''}`}>
-                    {value}
-                  </td>
+        <div className="compare-table-scroll">
+          <table className="stats-table stats-table--compare">
+            <thead>
+              <tr>
+                <th />
+                {variants.map(layer => (
+                  <th key={layer.stats.variant.id}>
+                    <div className="compare-head">
+                      <span>
+                        <LineSwatch color={layer.color} /> {layer.stats.letter}
+                      </span>
+                      <span className="compare-head__name">{layer.stats.title}</span>
+                    </div>
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map(row => (
+                <tr key={row.label}>
+                  <td>{row.label}</td>
+                  {row.values.map((value, index) => (
+                    <td key={index} className={`mono${row.warn?.(index) ? ' text-warn' : ''}`}>
+                      {value}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {shared.length > 0 && (
           <p className="side-panel__note">
             <Icon name="info" size={14} />
             Общие участки ({shared.map(segment => `${segment.fromLabel} → ${segment.toLabel}`).join(', ')}) одинаковы
-            во всех вариантах — правка видна сразу везде.
+            во всех выбранных вариантах.
           </p>
         )}
       </div>
       <div className="side-panel__footer">
         <div className="side-panel__actions">
-          <Button icon="eye" onClick={() => toasts.notImplemented('Показать различия на карте')}>
-            Показать различия на карте
+          <Button icon="eye" aria-pressed={differences} onClick={onToggle}>
+            {differences ? 'Убрать подсветку различий' : 'Показать различия на карте'}
           </Button>
           <Button icon="copy" onClick={copy}>
             Копировать

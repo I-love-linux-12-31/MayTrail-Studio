@@ -96,6 +96,10 @@ function apply(changes: Change[], reverse: boolean): void {
   }))
   for (const { table, old } of edits) {
     if (!old) continue
+    // Освобождаем уникальное место утверждённого варианта до восстановления любого другого.
+    if (table === 'variant' && old.status === 'approved') {
+      db.prepare("UPDATE variant SET status = 'draft' WHERE id = ?").run(old.id)
+    }
     if (table === 'segment') db.prepare('DELETE FROM segment_rtree WHERE id = ?').run(old.id)
     if (table === 'variant_segment') {
       db.prepare('DELETE FROM variant_segment WHERE variant_id = ? AND segment_id = ?').run(old.variant_id, old.segment_id)

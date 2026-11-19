@@ -1,3 +1,4 @@
+import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
 import { testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -214,6 +215,8 @@ function testDeleteSharedSegment(): void {
 }
 
 try {
+  withTestDatabase(testRouteApprovalAndSurface)
+  console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
   withTestDatabase(testBranchFromLineAndApprovedMove)
   console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
   withTestDatabase(testForkAndCopy)

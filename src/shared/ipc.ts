@@ -9,6 +9,7 @@ import type {
   Route,
   Segment,
   SegmentSurface,
+  Surface,
   Settings,
   TileLayer,
   Variant,
@@ -133,6 +134,7 @@ export interface VariantDetails extends Variant {
 }
 
 export type VariantAction =
+  | { kind: 'approve'; previousId: number | null }
   | { kind: 'rename'; name: string }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
@@ -169,6 +171,7 @@ export interface EditorDetails extends RouteDetails {
 }
 
 export type SegmentEdit =
+  | { kind: 'surface'; surface: Surface; range?: [number, number]; expectedSurfaceIds: number[]; confirmedVariantId?: number }
   | { kind: 'insert' | 'move' | 'split'; index: number; point: Position }
   | { kind: 'remove'; index: number }
   | { kind: 'deleteSegment' }

@@ -17,11 +17,13 @@ import {
   defaultLineColor,
   lineColorCss,
   speedsOf,
+  type SegmentStats,
   type LineColorId
 } from '../../lib/routeStats'
 import { useOnline } from '../../lib/useOnline'
 import { useRouteExport } from '../routes/useRouteExport'
 import { useWorkspace } from '../workspace/WorkspaceContext'
+import { CompareVariantsDialog } from './CompareVariantsDialog'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
 import { VertexHandles } from './VertexHandles'
 import { ActionDialog } from '../../components/ActionDialog'
@@ -34,7 +36,8 @@ import { MapToolbar, TOOLS, type ToolId } from './MapToolbar'
 import { SegmentPanel } from './SegmentPanel'
 import { StatsPanel, type StatsTab } from './StatsPanel'
 import { useBasemap } from './useBasemap'
-import { SURFACES } from '@shared/model'
+import { SurfaceDialog } from './SurfaceDialog'
+import { SURFACES, type Surface } from '@shared/model'
 
 // Редактор маршрута (ФТ-01–ФТ-08; макеты E1–E11, X1). Каркас: карта с
 // вариантами и узлами, панели вариантов, участков, статистики и слоёв
@@ -42,9 +45,11 @@ import { SURFACES } from '@shared/model'
 
 const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
 
-type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab } | null
+type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab; differences?: boolean; comparisonIds?: number[] } | null
 
 type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: number; title: string }
+  | { kind: 'compare'; initialIds: number[] }
+  | { kind: 'surface'; segment: SegmentStats; variantId: number; whole?: Surface; approved?: VariantLayer }
   | { kind: 'move'; move: NodeMove }
   | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
 
@@ -221,7 +226,6 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         takenBy.set(colors.get(other.stats.variant.id) ?? defaultLineColor(otherIndex), other.stats.letter)
       }
     })
-    const firstOther = variantLayers.find(other => other.stats.variant.id !== variantId)
     const isApproved = layer.stats.variant.status === 'approved'
 
     return [
@@ -253,17 +257,15 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       {
         label: isApproved ? 'Вариант утверждён' : 'Утвердить вариант…',
         icon: 'checkCircle',
-        disabled: isApproved,
+        disabled: layer.stats.variant.status !== 'draft' || details?.route.isArchive,
         onSelect: () => setDialog({ kind: 'approve', variantId })
       },
       {
-        label: firstOther !== undefined ? `Сравнить с вариантом ${firstOther.stats.letter}` : 'Сравнить с вариантом',
+        label: 'Сравнить…',
         icon: 'gitCompare',
-        disabled: firstOther === undefined,
-        onSelect: () => {
-          setActiveVariantId(variantId)
-          setRightPanel({ kind: 'stats', tab: 'compare' })
-        }
+        disabled: variantLayers.length < 2,
+        onSelect: () => setDialog({ kind: 'compare', initialIds: variantLayers.length === 2
+          ? [variantId, ...variantLayers.filter(v => v.stats.variant.id !== variantId).map(v => v.stats.variant.id)] : [variantId] })
       },
       {
         label: 'Экспорт варианта…',
@@ -306,6 +308,22 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     startBranch({ segmentId, variantId, edgeIndex, point, expected: segment.geometry.coordinates, label: 'Развилка' })
   }
 
+  function canEditSurface(segmentId: number): boolean {
+    return !!details && !details.route.isArchive && !details.variants.some(v => v.status === 'archived' && v.segmentIds.includes(segmentId))
+  }
+
+  function saveSurface(segment: SegmentStats, variantId: number, surface: Surface, range?: [number, number], confirmedVariantId?: number) {
+    return window.maytrail.editSegment({ kind: 'surface', routeId, segmentId: segment.segment.id, variantId,
+      expected: segment.segment.geometry.coordinates, expectedSurfaceIds: segment.segment.surfaces.map(f => f.id),
+      surface, range, confirmedVariantId })
+  }
+
+  function changeSurface(segment: SegmentStats, variantId: number, whole?: Surface): void {
+    const approved = variantLayers.find(layer => layer.stats.variant.status === 'approved' && layer.stats.variant.segmentIds.includes(segment.segment.id))
+    if (whole && !approved) void applyEdit(() => saveSurface(segment, variantId, whole))
+    else setDialog({ kind: 'surface', segment, variantId, whole, approved })
+  }
+
   function segmentMenu(segmentId: number, variantId: number | null, hit?: LineHit): MenuEntry[] {
     const variant = variantLayers.find(layer => layer.stats.variant.id === variantId)?.stats
     const segment = variant?.segments.find(item => item.segment.id === segmentId)
@@ -336,14 +354,15 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           { kind: 'title', label: 'Покрытие участка' },
           ...SURFACES.map(surface => ({
             label:
-              surface === segment?.mainSurface && surface !== 'unknown'
-                ? `${SURFACE_TITLE[surface]} · ${segment.manualSurface ? 'вручную' : 'из OSM'}`
+              surface === segment?.mainSurface && !segment.mixedSurface
+                ? `${SURFACE_TITLE[surface]} · ${segment.surfaceSource}`
                 : SURFACE_TITLE[surface],
-            checked: surface === segment?.mainSurface,
-            onSelect: stub('Покрытие участка')
+            checked: surface === segment?.mainSurface && !segment.mixedSurface,
+            disabled: !segment || !canEditSurface(segmentId),
+            onSelect: () => { if (segment && variantId !== null) changeSurface(segment, variantId, surface) }
           })),
           { kind: 'separator' },
-          { label: 'Задать для части участка…', icon: 'sliders', onSelect: stub('Покрытие части участка') },
+          { label: 'Задать для части участка…', icon: 'sliders', disabled: !segment || !canEditSurface(segmentId), onSelect: () => { if (segment && variantId !== null) changeSurface(segment, variantId) } },
           { label: 'Сбросить к данным OSM', icon: 'refresh', onSelect: stub('Сбросить покрытие') }
         ]
       },
@@ -429,6 +448,12 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   }
 
   const statsOpen = rightPanel?.kind === 'stats' && active !== null
+  const comparisonIds = rightPanel?.kind === 'stats' ? rightPanel.comparisonIds : undefined
+  const compared = useMemo(() => comparisonIds
+    ? variantLayers.filter(layer => comparisonIds.includes(layer.stats.variant.id))
+    : variantLayers, [comparisonIds, variantLayers])
+  const highlightComparison = rightPanel?.kind === 'stats' && rightPanel.tab === 'compare' &&
+    rightPanel.differences === true && compared.length >= 2
   const approveTarget = dialog?.kind === 'approve' ? variantLayers.find(layer => layer.stats.variant.id === dialog.variantId) : undefined
 
   if (loadError !== null) {
@@ -465,6 +490,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         {details !== null && (
           <RouteLayers
             interactive={tool !== 'line'}
+            differences={highlightComparison}
             moveNodes={tool === 'move' && !details.route.isArchive}
             onNodeMenu={(index, x, y, contextMenu) => {
               const start = branchStarts[index]
@@ -493,7 +519,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
               else void applyEdit(() => window.maytrail.moveRouteNode(routeId, nodeId, from, to))
             }}
             details={details}
-            variants={variantLayers}
+            variants={highlightComparison ? compared : variantLayers}
             activeVariantId={activeVariantId}
             selectedSegmentId={rightPanel?.kind === 'segment' ? selectedSegmentId : null}
             showHiddenDashed={showHiddenDashed}
@@ -627,6 +653,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             {!layersOpen && rightPanel?.kind === 'segment' && selectedSegment !== null && active !== null && (
               <SegmentPanel
                 segment={selectedSegment}
+                canEditSurface={canEditSurface(selectedSegment.segment.id)}
+                onSurface={surface => changeSurface(selectedSegment, active.variant.id, surface)}
                 variantLetter={active.letter}
                 snapToleranceM={settings?.snapToleranceM ?? 25}
                 onClose={() => {
@@ -642,10 +670,13 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         {statsOpen && active !== null && rightPanel?.kind === 'stats' && (
           <div className="map-right-full">
             <StatsPanel
-              tab={rightPanel.tab}
-              onTab={tab => setRightPanel({ kind: 'stats', tab })}
+              differences={rightPanel.differences === true}
+              onToggleDifferences={() => setRightPanel({ ...rightPanel, differences: !rightPanel.differences })}
+              tab={compared.length >= 2 ? rightPanel.tab : 'variant'}
+              onTab={tab => setRightPanel({ ...rightPanel, tab, differences: false })}
               active={active}
-              variants={variantLayers}
+              variants={compared}
+              onChooseVariants={variantLayers.length > 1 ? () => setDialog({ kind: 'compare', initialIds: compared.map(v => v.stats.variant.id) }) : undefined}
               speeds={speedsOf(settings)}
               onClose={() => setRightPanel(null)}
               onEditSpeeds={() => workspace.openSettings('speeds')}
@@ -708,8 +739,20 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog?.kind === 'compare' && <CompareVariantsDialog variants={variantLayers} initialIds={dialog.initialIds}
+        onClose={() => setDialog(null)} onCompare={ids => {
+          setActiveVariantId(ids[0])
+          setRightPanel({ kind: 'stats', tab: 'compare', comparisonIds: ids })
+          setDialog(null)
+        }} />}
+      {dialog?.kind === 'surface' && <SurfaceDialog segment={dialog.segment} whole={dialog.whole} approved={dialog.approved?.stats.letter}
+        onSave={async (surface, range) => acceptChanges(await saveSurface(dialog.segment, dialog.variantId, surface, range, dialog.approved?.stats.variant.id))}
+        onClose={() => setDialog(null)} />}
       {approveTarget !== undefined && (
         <ApproveVariantDialog
+          onApprove={async () => acceptChanges(await window.maytrail.manageVariant(routeId, approveTarget.stats.variant.id, {
+            kind: 'approve', previousId: details?.variants.find(v => v.status === 'approved')?.id ?? null
+          }))}
           target={approveTarget}
           current={variantLayers.find(layer => layer.stats.variant.status === 'approved')}
           onClose={() => setDialog(null)}

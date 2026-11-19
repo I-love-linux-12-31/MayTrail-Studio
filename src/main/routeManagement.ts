@@ -1,7 +1,7 @@
 import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
 import {
-  createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
+  approveVariant, listVariantsByRoute, createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
   getRoute, getVariant, listVariantSegments, setVariantSegments, updateRoute, updateVariant
 } from './repository'
 
@@ -44,6 +44,13 @@ export function manageVariant(routeId: number, req: Record<string, unknown>): vo
   if (!variant || variant.routeId !== routeId || getRoute(routeId)?.isArchive) throw new Error('Вариант недоступен')
   const id = variant.id
   switch (req.kind) {
+    case 'approve': {
+      if (variant.status !== 'draft') throw new Error('Утвердить можно только черновик')
+      const previous = listVariantsByRoute(routeId).find(v => v.status === 'approved')
+      if ((previous?.id ?? null) !== req.previousId) throw new Error('Утверждённый вариант изменился. Откройте маршрут заново')
+      approveVariant(routeId, id)
+      return
+    }
     case 'rename': updateVariant(id, { name: readName(req.name) }); return
     case 'duplicate': {
       const copy = createVariant({ routeId, name: variant.name ? `${variant.name} (копия)` : null })
