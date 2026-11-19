@@ -9,16 +9,6 @@ export interface ArchiveShift {
 
 const zero: Position = [0, 0]
 
-export function shiftDifference(current: ArchiveShift[], saved: ArchiveShift[]): ArchiveShift[] {
-  const offsets = new Map(current.map(s => [s.segmentId, s.offset]))
-  for (const { segmentId, offset } of saved) {
-    const [x, y] = offsets.get(segmentId) ?? zero
-    offsets.set(segmentId, [x - offset[0], y - offset[1]])
-  }
-  return Array.from(offsets, ([segmentId, offset]) => ({ segmentId, offset }))
-    .filter(s => s.offset[0] || s.offset[1])
-}
-
 export function shiftedLine(segment: Segment, start: Position, middle: Position, end: Position): LineString {
   const points = segment.geometry.coordinates
   return { type: 'LineString', coordinates: points.map(([lng, lat], i) => {

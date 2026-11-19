@@ -1,7 +1,7 @@
-import type { Position, Segment, Variant } from '@shared/model'
+import type { LineString, Position, Segment, Variant } from '@shared/model'
 import type { SnapCandidate } from '@shared/osm'
 import { bboxOf, createSurface, deleteSurface, getRoute, getSegment, getSettings, listOsmWaysInBounds,
-  listSurfacesBySegment, polylineLengthM, updateSegment, updateSurface, type OsmWayInput } from '../repository'
+  listSurfacesBySegment, polylineLengthM, updateSegment, updateSurface } from '../repository'
 import { splitSegment } from '../routeTopology'
 
 interface Sample {
@@ -53,14 +53,16 @@ function cut(line: Position[], from: Projection, to: Projection): Position[] {
   return [from.point, ...line.slice(Math.floor(from.at) + 1, Math.ceil(to.at)), to.point]
 }
 
-function matchWay(way: OsmWayInput, source: Sample[], coordinates: Position[], tolerance: number, scale: number): SnapCandidate | null {
-  const line = way.geometry.coordinates
-  const box = bboxOf(way.geometry)
+type LineMatch = Pick<SnapCandidate, 'deviationM' | 'points' | 'fromM' | 'toM' | 'lengthM' | 'partial'>
+
+function matchLine(geometry: LineString, source: Sample[], coordinates: Position[], tolerance: number, scale: number, keepRemainder: boolean): LineMatch | null {
+  const line = geometry.coordinates
+  const box = bboxOf(geometry)
   const projections = source.map(({point: [x, y]}) =>
     x < box.minLng - tolerance / scale || x > box.maxLng + tolerance / scale ||
     y < box.minLat - tolerance / METERS_PER_DEGREE || y > box.maxLat + tolerance / METERS_PER_DEGREE
       ? null : nearest([x, y], line, scale))
-  let best: SnapCandidate | null = null
+  let best: LineMatch | null = null
   let first = 0
   while (first < source.length) {
     if (!projections[first] || projections[first]!.distance > tolerance) { first++; continue }
@@ -83,11 +85,13 @@ function matchWay(way: OsmWayInput, source: Sample[], coordinates: Position[], t
           if (deviation > tolerance) break
         }
         if (deviation <= tolerance && (!best || span > best.toM - best.fromM)) {
-          const points = [start.point, ...path, end.point].filter((p, i, all) =>
+          const aligned = keepRemainder
+            ? [...coordinates.slice(0, start.edge), start.point, ...path, end.point, ...coordinates.slice(end.edge)]
+            : [start.point, ...path, end.point]
+          const points = aligned.filter((p, i, all) =>
             i === 0 || p[0] !== all[i - 1][0] || p[1] !== all[i - 1][1])
-          best = { osmId: way.osmId, name: way.tags.name || `OSM · ${way.osmId}`, surface: way.surface,
-            wayGeometry: way.geometry, points, deviationM: deviation, fromM: start.meters, toM: end.meters, partial,
-            lengthM: source[source.length - 1].meters - span + polylineLengthM(points) }
+          best = { points, deviationM: deviation, fromM: start.meters, toM: end.meters, partial,
+            lengthM: keepRemainder ? polylineLengthM(points) : source[source.length - 1].meters - span + polylineLengthM(points) }
         }
       }
     }
@@ -107,16 +111,30 @@ export function getSnapSegment(segmentId: number): Segment {
 export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
   const segment = getSnapSegment(segmentId)
   const tolerance = getSettings().snapToleranceM
-  const box = bboxOf(segment.geometry)
+  const { bounds, match } = lineMatcher(segment.geometry, tolerance)
+  const ways = listOsmWaysInBounds(bounds)
+  return ways.flatMap(way => {
+    if (osmId !== undefined && osmId !== way.osmId) return []
+    const result = match(way.geometry)
+    return result ? [{ ...result, osmId: way.osmId, name: way.tags.name || `OSM · ${way.osmId}`, surface: way.surface, wayGeometry: way.geometry }] : []
+  }).sort(compareMatches)
+}
+
+export function compareMatches(a: LineMatch, b: LineMatch): number {
+  return Number(a.partial) - Number(b.partial) || a.deviationM - b.deviationM || (b.toM - b.fromM) - (a.toM - a.fromM)
+}
+
+export function lineMatcher(geometry: LineString, tolerance: number, keepRemainder = false) {
+  const box = bboxOf(geometry)
   const scale = Math.max(1, METERS_PER_DEGREE * Math.cos((box.minLat + box.maxLat) / 2 * Math.PI / 180))
-  const ways = listOsmWaysInBounds({ minLat: box.minLat - tolerance / METERS_PER_DEGREE, maxLat: box.maxLat + tolerance / METERS_PER_DEGREE,
-    minLng: box.minLng - tolerance / scale, maxLng: box.maxLng + tolerance / scale })
-  if (!ways.length) return []
-  const source = samples(segment.geometry.coordinates, Math.max(3, tolerance / 2))
-  const targets = osmId === undefined ? ways : ways.filter(way => way.osmId === osmId)
-  return targets.map(way => matchWay(way, source, segment.geometry.coordinates, tolerance, scale))
-    .filter((item): item is SnapCandidate => item !== null)
-    .sort((a, b) => Number(a.partial) - Number(b.partial) || a.deviationM - b.deviationM || (b.toM - b.fromM) - (a.toM - a.fromM))
+  const bounds = { minLat: box.minLat - tolerance / METERS_PER_DEGREE, maxLat: box.maxLat + tolerance / METERS_PER_DEGREE,
+    minLng: box.minLng - tolerance / scale, maxLng: box.maxLng + tolerance / scale }
+  let source: Sample[] | undefined
+  function match(target: LineString) {
+    source ??= samples(geometry.coordinates, Math.max(3, tolerance / 2))
+    return matchLine(target, source, geometry.coordinates, tolerance, scale, keepRemainder)
+  }
+  return { bounds, match }
 }
 
 function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {

@@ -1,14 +1,15 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
-import type { SnapCandidate } from '@shared/osm'
+import type { LineString, Position } from '@shared/model'
 import { useMap } from '../../components/MapView'
 
 // Радиус попадания в экранных пикселях. Географический допуск уже учтён при поиске.
 const HIT_RADIUS = 8
 
-export function SnapTargets({ choices, onApply }: {
-  choices: SnapCandidate[]
-  onApply: (candidate: SnapCandidate) => void
+export function SnapTargets<T extends { name: string; partial: boolean; points: Position[] }>({ choices, geometryOf, onApply }: {
+  choices: T[]
+  geometryOf: (candidate: T) => LineString
+  onApply: (candidate: T) => void
 }) {
   const { map, isCurrent } = useMap()
   const applyRef = useRef(onApply)
@@ -25,7 +26,7 @@ export function SnapTargets({ choices, onApply }: {
     const group = L.layerGroup().addTo(map)
     const available: L.PolylineOptions = { pane, interactive: false, color: '#008a86', weight: 3, opacity: 0.85 }
     const targets = choices.map(candidate => {
-      const line = L.polyline(candidate.wayGeometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng)), available)
+      const line = L.polyline(geometryOf(candidate).coordinates.map(([lng, lat]) => L.latLng(lat, lng)), available)
       return { candidate, line: line.addTo(group) }
     })
     let hovered: typeof targets[number] | null = null
@@ -79,6 +80,6 @@ export function SnapTargets({ choices, onApply }: {
       tooltip.remove()
       group.remove()
     }
-  }, [map, isCurrent, choices])
+  }, [map, isCurrent, choices, geometryOf])
   return null
 }

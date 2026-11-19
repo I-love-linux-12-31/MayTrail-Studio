@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { SnapCandidate } from '@shared/osm'
 import { useSnapSearch } from './useSnapSearch'
 import { nodeConnections } from '@shared/variantPath'
 import type { LineString as LineGeometry, Position, TileLayer } from '@shared/model'
@@ -56,6 +57,8 @@ type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: nu
   | { kind: 'move'; move: NodeMove }
   | { kind: 'resnap'; ids: number[] }
   | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
+
+const snapLine = (candidate: SnapCandidate) => candidate.wayGeometry
 
 export function EditorScreen({ routeId }: { routeId: number }) {
   const workspace = useWorkspace()
@@ -169,7 +172,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   const snapDisabledReason = !selectedSegment || rightPanel?.kind !== 'segment'
     ? 'Сначала выберите участок маршрута'
-    : !writable(selectedSegment.segment.id) ? 'Участок доступен только для чтения'
+    : !details?.route.isArchive && !writable(selectedSegment.segment.id) ? 'Участок доступен только для чтения'
     : details?.route.doNotSnap || selectedSegment.segment.doNotSnap ? 'Для участка отключена привязка'
     : activeLayer?.hidden ? 'Сначала покажите вариант на карте'
     : tool === 'line' ? 'Сначала завершите рисование' : undefined
@@ -485,6 +488,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     if (savingLine || editing.current || dialog !== null) return
     if (next === 'snap') {
       if (snapDisabledReason) return
+      if (details?.route.isArchive && selectedSegmentId !== null) {
+        workspace.navigate({ name: 'compare', archiveId: routeId, routeId: null, variantId: null,
+          startSnap: { segmentId: selectedSegmentId, variantId: activeVariantId } })
+        return
+      }
       setLayersOpen(false)
       if (tool === 'snap') next = 'select'
     }
@@ -626,7 +634,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         {showRoads && <OsmRoadLayer satellite={satellite} />}
         {tool === 'snap' && !snapDisabledReason && selectedSegment && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && (
-          <SnapTargets choices={snap.choices} onApply={candidate => edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })} />
+          <SnapTargets geometryOf={snapLine} choices={snap.choices} onApply={candidate => edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })} />
         )}
         {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }]} dashed color="#db6718" theme={basemap.theme} />}
         {archiveTrack !== null && (

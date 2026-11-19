@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { searchArchiveSegment } from '../src/main/archiveMatch'
+import { lineMatcher } from '../src/main/osm/snapping'
 import { readArchiveTrack, shiftArchiveTrack } from '../src/main/archiveShift'
 import { inspectGpxPaths } from '../src/main/gpx/gpxIpc'
 import { importGpxFiles } from '../src/main/gpx/importGpx'
@@ -89,6 +91,20 @@ export async function testArchiveImport() {
     assert.deepEqual(adjacent.geometry.coordinates.slice(1), tail.geometry.coordinates.slice(1))
     assert.deepEqual(moved.nodes, copy.details.nodes.map(n => n.id === head.startNodeId || n.id === head.endNodeId
       ? { ...n, lng: n.lng + 0.01, lat: n.lat + 0.02 } : n))
+
+    // Архивный маршрут с запретом OSM всё ещё сопоставляется с соседним годом.
+    const query = { routeId: workId, segmentId: detached.id, geometry: shifted.details.segments[0].geometry, year: 2016, tolerance: 100 }
+    const signal = new AbortController().signal
+    await assert.rejects(() => searchArchiveSegment({ ...query, year: null }, signal, () => {}), /OSM отключена/)
+    const alternatives = await searchArchiveSegment(query, signal, () => {})
+    assert.ok(alternatives.length > 0)
+    assert.ok(alternatives.every(item => item.osmId === null))
+    const nearby = lineMatcher({ type: 'LineString', coordinates: [[60, 57], [60.05, 57]] }, 25, true)
+    const partial = nearby.match({ type: 'LineString', coordinates: [[60.015, 57.0001], [60.035, 57.0001]] })
+    assert.ok(partial?.partial)
+    assert.deepEqual(partial.points[0], [60, 57])
+    assert.deepEqual(partial.points.at(-1), [60.05, 57])
+    assert.ok(partial.deviationM <= 25)
 
     const before = listRoutes(true)
     const direct = importGpxFiles([{ fileName: 'рабочие.gpx', content: xml }], 1984, 'work')

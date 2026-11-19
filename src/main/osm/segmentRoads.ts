@@ -99,9 +99,18 @@ export async function searchSegmentRoads(id: number, signal: AbortSignal,
   progress: (status: SnapProgress) => void, fetchWays = createEditorRoadFetcher(), pause = waitForRetry): Promise<SnapCandidate[]> {
   const segment = getSnapSegment(id)
   const tolerance = getSettings().snapToleranceM
+  await loadRoadCorridor(segment.geometry.coordinates, tolerance, signal, progress, fetchWays, pause)
+  if (JSON.stringify(segment.geometry) !== JSON.stringify(getSnapSegment(id).geometry) || tolerance !== getSettings().snapToleranceM) {
+    throw new Error('Участок или допуск изменился. Повторите поиск.')
+  }
+  return findSnap(id)
+}
+
+export async function loadRoadCorridor(points: Position[], tolerance: number, signal: AbortSignal,
+  progress: (status: SnapProgress) => void, fetchWays = createEditorRoadFetcher(), pause = waitForRetry): Promise<void> {
   const district = getLoadedDistrict()
   const districtChanged = () => JSON.stringify(district) !== JSON.stringify(getLoadedDistrict())
-  const cells = segmentCells(segment.geometry.coordinates, tolerance, district)
+  const cells = segmentCells(points, tolerance, district)
   const pending = pendingAreas(cells)
   for (const [completed, { keys, bounds: cell }] of pending.entries()) {
     signal.throwIfAborted()
@@ -129,11 +138,5 @@ export async function searchSegmentRoads(id: number, signal: AbortSignal,
     }
   }
   signal.throwIfAborted()
-  if (JSON.stringify(segment.geometry) !== JSON.stringify(getSnapSegment(id).geometry) || tolerance !== getSettings().snapToleranceM) {
-    throw new Error('Участок или допуск изменился. Повторите поиск.')
-  }
-  if (pending.length && districtChanged()) {
-    return searchSegmentRoads(id, signal, progress, fetchWays, pause)
-  }
-  return findSnap(id)
+  if (pending.length && districtChanged()) await loadRoadCorridor(points, tolerance, signal, progress, fetchWays, pause)
 }

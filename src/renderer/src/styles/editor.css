@@ -1078,3 +1078,10 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
 }
 
 .vertex-handle:active { cursor: grabbing; }
+
+.archive-match {
+  display: grid;
+  gap: 8px;
+}
+.archive-match p { margin: 0; }
+.archive-match .select { width: 100%; min-width: 0; }

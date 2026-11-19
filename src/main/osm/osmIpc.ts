@@ -4,6 +4,9 @@ import { osmStatus, startOsmDownload, stopOsmDownload } from './download'
 import { listOsmWaysInBounds } from '../repository'
 import type { District, OsmMapLines } from '@shared/osm'
 import { searchSegmentRoads } from './segmentRoads'
+import { searchArchiveSegment } from '../archiveMatch'
+import type { ArchiveSearch } from '@shared/archiveAlignment'
+import type { SnapProgress } from '@shared/osm'
 import { assertUnlocked } from '../auth/session'
 export { stopOsmDownload } from './download'
 
@@ -30,7 +33,7 @@ export function registerOsmIpc(): void {
     if (search && search.token === token) search.controller.abort()
   })
   handleProtected(IpcChannel.OsmSearch, async ({ sender }, id, token, mode) => {
-    if (typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('Не выбран участок')
+    if (mode !== 'archive' && (typeof id !== 'number' || !Number.isSafeInteger(id))) throw new Error('Не выбран участок')
     const senderId = sender.id
     searches.get(senderId)?.controller.abort()
     const controller = new AbortController()
@@ -38,10 +41,16 @@ export function registerOsmIpc(): void {
     searches.set(senderId, { controller, token })
     sender.once('destroyed', stop)
     try {
-      const choices = await searchSegmentRoads(id, controller.signal, status => {
+      const progress = (status: SnapProgress) => {
         assertUnlocked()
         if (token) sender.send(IpcChannel.OsmSearchProgress, token, status)
-      })
+      }
+      if (mode === 'archive') {
+        const matches = await searchArchiveSegment(id as ArchiveSearch, controller.signal, progress)
+        assertUnlocked()
+        return matches
+      }
+      const choices = await searchSegmentRoads(id as number, controller.signal, progress)
       assertUnlocked()
       return mode === 'map' ? choices : choices.slice(0, 3)
     } finally {

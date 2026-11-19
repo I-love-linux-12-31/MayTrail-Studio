@@ -1,6 +1,7 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
+import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAlignment'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
 import type { AuthResult, AuthStatus } from './auth'
@@ -51,6 +52,7 @@ export const IpcChannel = {
   RoutesTrack: 'routes:track',
   ArchiveTrack: 'archive:track',
   ArchiveShift: 'archive:shift',
+  ArchiveSave: 'archive:save',
   RoutesExport: 'routes:export',
   RoutesExportFolder: 'routes:export-folder',
   RoutesExportVariants: 'routes:export-variants',
@@ -328,6 +330,8 @@ export interface MayTrailApi {
   getRouteDetails(routeId: number): Promise<RouteDetails>
   /** Геометрия одного маршрута для показа на карте. */
   getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
+  findArchiveMatch(request: ArchiveSearch, token: string): Promise<ArchiveCandidate[]>
+  saveArchiveEdits(routeId: number, version: string, edits: ArchiveEdits): Promise<ArchiveTrackSnapshot>
   shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**

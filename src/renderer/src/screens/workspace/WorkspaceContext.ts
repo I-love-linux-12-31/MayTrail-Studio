@@ -8,7 +8,7 @@ export type SettingsSection = 'speeds' | 'snap' | 'osm' | 'cache' | 'password' |
 export type Screen =
   | { name: 'routes' }
   | { name: 'editor'; routeId: number }
-  | { name: 'compare'; routeId: number | null; archiveId?: number; variantId: number | null }
+  | { name: 'compare'; routeId: number | null; archiveId?: number; variantId: number | null; startSnap?: { segmentId: number; variantId: number | null } }
   | { name: 'settings'; section: SettingsSection | null; back: Screen }
 
 export interface WorkspaceApi {

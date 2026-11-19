@@ -20,7 +20,7 @@ import { manageRoute, manageVariant } from './routeManagement'
 import { moveEditorNode } from './routeTopology'
 import { editRouteSegment } from './segmentEditing'
 import { createEmptyRoute, drawRouteLine } from './routeDrawing'
-import { readArchiveTrack, shiftArchiveTrack } from './archiveShift'
+import { readArchiveTrack, saveArchiveEdits, shiftArchiveTrack } from './archiveShift'
 import { getRouteDetails, getRouteSummaries } from './routeOverview'
 
 // IPC списка маршрутов и экспорта (ФТ-09 показ архива, ФТ-11). Renderer
@@ -76,6 +76,11 @@ export function registerRoutesIpc(): void {
   })
 
   handleProtected(IpcChannel.ArchiveTrack, (_event, request) => readArchiveTrack(parseRouteId(request)))
+  handleProtected(IpcChannel.ArchiveSave, (_event, request) => {
+    const id = parseRouteId(request)
+    const { version, edits } = request as Record<string, unknown>
+    return saveArchiveEdits(id, version, edits)
+  })
   handleProtected(IpcChannel.ArchiveShift, (_event, request) => {
     const id = parseRouteId(request)
     const { version, offset } = request as Record<string, unknown>
