@@ -48,6 +48,8 @@ export const IpcChannel = {
   RoutesOverview: 'routes:overview',
   RoutesDetails: 'routes:details',
   RoutesTrack: 'routes:track',
+  ArchiveTrack: 'archive:track',
+  ArchiveShift: 'archive:shift',
   RoutesExport: 'routes:export',
   RoutesExportFolder: 'routes:export-folder',
   RoutesExportVariants: 'routes:export-variants',
@@ -203,7 +205,12 @@ export type SegmentEditRequest = SegmentEdit & {
   expected: Position[]
 }
 
-/** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
+export interface ArchiveTrackSnapshot {
+  details: RouteDetails
+  version: string
+}
+
+/** Геометрия маршрута для показа и экспорта. */
 export interface RouteTrack {
   routeId: number
   lines: LineString[]
@@ -319,6 +326,8 @@ export interface MayTrailApi {
   /** Узлы, участки и варианты маршрута — для редактора. */
   getRouteDetails(routeId: number): Promise<RouteDetails>
   /** Геометрия одного маршрута для показа на карте. */
+  getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
+  shiftArchiveTrack(routeId: number, version: string, offset: Position): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

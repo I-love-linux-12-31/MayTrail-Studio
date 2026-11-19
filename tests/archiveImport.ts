@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { readArchiveTrack, shiftArchiveTrack } from '../src/main/archiveShift'
 import { inspectGpxPaths } from '../src/main/gpx/gpxIpc'
 import { importGpxFiles } from '../src/main/gpx/importGpx'
 import { parseGpx } from '../src/main/gpx/parseGpx'
@@ -59,6 +60,19 @@ export async function testArchiveImport() {
       expected: segment.geometry.coordinates, index: 1, point: [60.105, 57.1] })
     assert.equal(edited.segments.length, 3)
     assert.deepEqual(getRouteDetails(id), archive)
+
+    const workingBeforeShift = getRouteDetails(workId)
+    const initial = readArchiveTrack(id)
+    // Только последняя часть выйдет за пределы карты: сдвиг первых узлов тоже должен откатиться.
+    assert.throws(() => shiftArchiveTrack(id, initial.version, [119.95, 0]), /границы карты/)
+    assert.deepEqual(readArchiveTrack(id), initial)
+    const shifted = shiftArchiveTrack(id, initial.version, [0.001, -0.002])
+    assert.deepEqual(variantLines(shifted.details.segments).map(line => line.coordinates),
+      expected.map(line => line.map(([lng, lat]) => [lng + 0.001, lat - 0.002])))
+    assert.deepEqual(shifted.details.nodes, archive.nodes.map(n => ({ ...n, lng: n.lng + 0.001, lat: n.lat - 0.002 })))
+    assert.throws(() => shiftArchiveTrack(id, initial.version, [0.001, -0.002]), /Трек изменился/)
+    assert.throws(() => shiftArchiveTrack(workId, shifted.version, [0.001, 0]), /архивный трек/)
+    assert.deepEqual(getRouteDetails(workId), workingBeforeShift)
 
     const before = listRoutes(true)
     const direct = importGpxFiles([{ fileName: 'рабочие.gpx', content: xml }], 1984, 'work')

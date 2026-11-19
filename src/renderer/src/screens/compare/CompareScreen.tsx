@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { RouteDetails, RouteSummary } from '@shared/ipc'
-import type { LineString, SegmentState } from '@shared/model'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary } from '@shared/ipc'
+import type { LineString, Position, SegmentState } from '@shared/model'
+import { variantLines } from '@shared/variantPath'
+import { ActionDialog } from '../../components/ActionDialog'
 import { Icon, type IconName } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
 import { TrackOverlay } from '../../components/MapLayers'
@@ -15,16 +17,17 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 
 // Сравнение с архивом (ФТ-09, ФТ-10; макеты C1 и C2): архивный трек поверх
 // текущего варианта, соседний год для притягивания, допуск сопоставления,
-// участки трека. Каркас: ручной сдвиг, притягивание и поиск по архиву
-// появятся вместе с ФТ-10.
+// участки трека и ручной сдвиг.
 
 const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'split', 'snap']
+
+const ORIGIN: Position = [0, 0]
 
 type AlignMode = 'manual' | 'snap'
 
 const STATE_LABEL: Record<SegmentState, { text: string; icon: IconName; warn: boolean }> = {
   snapped: { text: 'сопоставлен', icon: 'link', warn: false },
-  not_snapped: { text: 'не выровнен', icon: 'unlink', warn: false },
+  not_snapped: { text: 'без привязки', icon: 'unlink', warn: false },
   snap_outdated: { text: 'привязка устарела', icon: 'alertTriangle', warn: true },
   not_matched: { text: 'не сопоставлен', icon: 'helpCircle', warn: true }
 }
@@ -43,13 +46,22 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
   const [archive, setArchive] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [trackId, setTrackId] = useState<number | null>(null)
-  const [track, setTrack] = useState<{ details: RouteDetails; lines: LineString[] } | null>(null)
+  const [track, setTrack] = useState<ArchiveTrackSnapshot | null>(null)
+  const [steps, setSteps] = useState<Position[]>([ORIGIN])
+  const [step, setStep] = useState(0)
+  const [savedOffset, setSavedOffset] = useState<Position>(ORIGIN)
+  const [saving, setSaving] = useState(false)
+  const saveLock = useRef(false)
+  const [leave, setLeave] = useState<(() => void) | null>(null)
+  const offset = steps[step]
+  const dx = offset[0] - savedOffset[0], dy = offset[1] - savedOffset[1]
+  const dirty = dx !== 0 || dy !== 0
   const [neighborEnabled, setNeighborEnabled] = useState(true)
   const [neighborYear, setNeighborYear] = useState<number | null>(null)
   const [neighborLines, setNeighborLines] = useState<LineString[]>([])
-  const [mode, setMode] = useState<AlignMode>('snap')
+  const [mode, setMode] = useState<AlignMode>('manual')
   const [tolerance, setTolerance] = useState<number | null>(null)
-  const [tool, setTool] = useState<ToolId>('select')
+  const [tool, setTool] = useState<ToolId>('move')
 
   useEffect(() => {
     let cancelled = false
@@ -71,16 +83,15 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
 
   // Выбранный архивный трек: участки и линия.
   useEffect(() => {
-    if (trackId === null) {
-      setTrack(null)
-      return
-    }
+    setTrack(null)
+    setSteps([ORIGIN])
+    setStep(0)
+    setSavedOffset(ORIGIN)
+    if (trackId === null) return
     let cancelled = false
-    Promise.all([window.maytrail.getRouteDetails(trackId), window.maytrail.getRouteTrack(trackId)])
-      .then(([trackDetails, trackLine]) => {
-        if (!cancelled) setTrack({ details: trackDetails, lines: trackLine.lines })
-      })
-      .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+    window.maytrail.getArchiveTrack(trackId)
+      .then(snapshot => { if (!cancelled) setTrack(snapshot) })
+      .catch((reason: unknown) => { if (!cancelled) toasts.show({ kind: 'error', text: describeError(reason) }) })
     return () => {
       cancelled = true
     }
@@ -135,11 +146,44 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
   }, [details, variantId])
 
   const alignTolerance = tolerance ?? workspace.settings?.alignToleranceM ?? 30
-  const fitLines = useMemo(
-    () => [...(track?.lines ?? []), ...(currentLine?.lines ?? [])],
-    [track, currentLine]
-  )
-  const backToEditor = () => workspace.navigate(routeId === null ? { name: 'routes' } : { name: 'editor', routeId })
+  const archiveLines = useMemo(() => {
+    if (!track || track.details.route.id !== trackId) return []
+    const { segments, variants } = track.details
+    const variant = variants.find(v => v.status === 'approved') ?? variants[0]
+    const byId = new Map(segments.map(segment => [segment.id, segment]))
+    return variantLines(variant ? variant.segmentIds.map(id => byId.get(id)!) : segments)
+  }, [track, trackId])
+  const previewLines = useMemo(() => dx || dy ? archiveLines.map(line => ({
+    ...line, coordinates: line.coordinates.map(([lng, lat]): Position => [lng + dx, lat + dy])
+  })) : archiveLines, [archiveLines, dx, dy])
+  const fitLines = useMemo(() => [...previewLines, ...(currentLine?.lines ?? [])], [previewLines, currentLine])
+
+  function pushOffset(next: Position): void {
+    setSteps([...steps.slice(0, step + 1), next])
+    setStep(step + 1)
+  }
+  async function save(): Promise<void> {
+    if (!track || track.details.route.id !== trackId || !dirty || saveLock.current) return
+    saveLock.current = true
+    setSaving(true)
+    try {
+      const saved = await window.maytrail.shiftArchiveTrack(trackId, track.version, [dx, dy])
+      setTrack(saved)
+      setSavedOffset(offset)
+      toasts.show({ kind: 'success', text: 'Архивный трек сохранён' })
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+    } finally {
+      saveLock.current = false
+      setSaving(false)
+    }
+  }
+  function navigate(action: () => void): void {
+    if (saveLock.current) return
+    if (dirty) setLeave(() => action)
+    else action()
+  }
+  const backToEditor = () => navigate(() => workspace.navigate(routeId === null ? { name: 'routes' } : { name: 'editor', routeId }))
 
   if (loadError !== null) {
     return (
@@ -160,7 +204,7 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
         onLayerUnavailable={basemap.onUnavailable}
         dimTiles={basemap.dimTiles}
         onMapClick={() => {
-          if (tool !== 'select') toasts.notImplemented(TOOLS[tool].label)
+          if (tool === 'snap' || tool === 'split') toasts.notImplemented(TOOLS[tool].label)
         }}
       >
         <TrackOverlay lines={neighborLines} color="var(--line-neighbor)" dashed
@@ -170,14 +214,15 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
         )}
         {track !== null && (
           <TrackOverlay
-            lines={track.lines}
+            lines={previewLines}
+            onShift={tool === 'move' && !saving ? delta => pushOffset([offset[0] + delta[0], offset[1] + delta[1]]) : undefined}
             color="var(--line-archive)"
             label={trackYear !== undefined ? String(trackYear) : undefined}
             theme={basemap.theme}
           />
         )}
         {/* Подгоняем, когда загружен и маршрут, и выбранный трек (если он есть). */}
-        <FitOnce lines={(routeId === null || details !== null) && archive !== null && (trackId === null || track !== null) ? fitLines : null} />
+        <FitOnce key={trackId} lines={(routeId === null || details !== null) && archive !== null && (trackId === null || track?.details.route.id === trackId) ? fitLines : null} />
 
         <aside className="editor-sidebar floating">
           <div className="editor-sidebar__head">
@@ -202,7 +247,11 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
                     className="select"
                     value={trackId ?? ''}
                     aria-label="Архивный трек"
-                    onChange={event => setTrackId(Number(event.target.value))}
+                    disabled={saving}
+                    onChange={event => {
+                      const id = Number(event.target.value)
+                      navigate(() => setTrackId(id))
+                    }}
                   >
                     {(archive ?? []).map(item => (
                       <option key={item.route.id} value={item.route.id}>
@@ -282,7 +331,9 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
                   Притягивание
                 </button>
               </div>
-              <div className="range-field">
+              {mode === 'manual' ? (
+                <p className="side-panel__note">{tool === 'move' ? 'Перетащите фиолетовую линию, чтобы сдвинуть весь архивный трек.' : 'Выберите «Ручной сдвиг», чтобы переместить трек.'}</p>
+              ) : <div className="range-field">
                 <div className="range-field__head">
                   <span>Допуск сопоставления</span>
                   <span className="mono">{alignTolerance} м</span>
@@ -300,7 +351,7 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
                   <span>10 м</span>
                   <span>100 м</span>
                 </div>
-              </div>
+              </div>}
             </div>
 
             <div className="sidebar-section">
@@ -315,13 +366,13 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
 
           <div className="editor-sidebar__totals">
             <p className="side-panel__note">
-              Изменения можно отменить до закрытия маршрута. После закрытия исправленный трек заменит исходный.
+              {dirty ? `Сдвиг ожидает сохранения. Участков: ${track?.details.segments.length ?? 0}.` : 'Сдвиги можно отменять до выхода из сравнения.'}
             </p>
             <div className="side-panel__actions">
-              <Button icon="undo" disabled>
+              <Button icon="undo" disabled={saving || (!offset[0] && !offset[1])} onClick={() => pushOffset(ORIGIN)}>
                 Отменить всё
               </Button>
-              <Button variant="primary" icon="check" disabled>
+              <Button variant="primary" icon="check" disabled={saving || !dirty} onClick={() => void save()}>
                 Сохранить трек
               </Button>
             </div>
@@ -332,11 +383,14 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
           <MapToolbar
             tools={COMPARE_TOOLS}
             active={tool}
-            onSelect={setTool}
-            onUndo={() => undefined}
-            onRedo={() => undefined}
-            canUndo={false}
-            canRedo={false}
+            onSelect={id => {
+              setTool(id)
+              if (id === 'move' || id === 'snap') setMode(id === 'move' ? 'manual' : 'snap')
+            }}
+            onUndo={() => setStep(step - 1)}
+            onRedo={() => setStep(step + 1)}
+            canUndo={!saving && step > 0}
+            canRedo={!saving && step + 1 < steps.length}
           />
         </div>
 
@@ -353,6 +407,10 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
 
         <MapZoomControls fitLines={fitLines} />
       </MapView>
+      {leave && <ActionDialog title="Выйти без сохранения сдвига?" submitLabel="Выйти без сохранения"
+        onClose={() => setLeave(null)} onSubmit={async () => leave()}>
+        <p>Несохранённые изменения положения трека будут потеряны.</p>
+      </ActionDialog>}
     </div>
   )
 }

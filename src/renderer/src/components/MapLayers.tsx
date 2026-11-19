@@ -3,6 +3,7 @@ import * as L from 'leaflet'
 import type { RouteDetails } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
 import { resolveCssColor, type VariantStats } from '../lib/routeStats'
+import { enableTrackDrag } from './trackDrag'
 import { useMap } from './MapView'
 
 // Слои маршрута на карте: варианты, узлы, архивные треки. Рисуются Leaflet
@@ -211,37 +212,45 @@ interface TrackOverlayProps {
   label?: string
   labelAtEnd?: boolean
   dashed?: boolean
+  onShift?: (offset: Position) => void
   theme: string
 }
 
 /** Архивный трек поверх карты (ФТ-09, макеты E9, C1). */
-export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme }: TrackOverlayProps) {
+export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme, onShift }: TrackOverlayProps) {
   const { map, isCurrent } = useMap()
+
+  const shiftRef = useRef(onShift)
+  shiftRef.current = onShift
+  const draggable = !!onShift
 
   useEffect(() => {
     if (!isCurrent(map) || !lines.length) return
     const group = L.layerGroup()
     const resolved = resolveCssColor(color)
     const latlngs = lines.map(line => line.coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
-    L.polyline(latlngs, {
+    const stroke = L.polyline(latlngs, {
       color: resolved,
       weight: 3,
       opacity: 0.9,
       dashArray: dashed ? '7 6' : undefined,
       interactive: false
     }).addTo(group)
+    let marker: L.Marker | undefined
     if (label !== undefined) {
-      L.marker(labelAtEnd ? latlngs[latlngs.length - 1].at(-1)! : latlngs[0][0], {
+      marker = L.marker(labelAtEnd ? latlngs[latlngs.length - 1].at(-1)! : latlngs[0][0], {
         icon: L.divIcon({ className: 'track-label', html: `<span style="background:${resolved}">${label}</span>`, iconSize: [0, 0] }),
         interactive: false,
         keyboard: false
       }).addTo(group)
     }
     group.addTo(map)
+    const cleanup = draggable ? enableTrackDrag(map, group, latlngs, stroke, marker, delta => shiftRef.current?.(delta)) : undefined
     return () => {
+      cleanup?.()
       group.remove()
     }
-  }, [map, lines, color, label, labelAtEnd, dashed, theme])
+  }, [map, lines, color, label, labelAtEnd, dashed, theme, draggable])
 
   return null
 }
