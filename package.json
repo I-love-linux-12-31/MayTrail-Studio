@@ -17,7 +17,7 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "test": "electron-vite build --config tests/electron.vite.config.ts --ignoreConfigWarning && electron node_modules/.cache/maytrail-tests/routes.test.cjs && electron node_modules/.cache/maytrail-tests/auth.test.cjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",

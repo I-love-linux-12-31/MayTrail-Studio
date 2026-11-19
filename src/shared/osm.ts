@@ -1,4 +1,4 @@
-import type { Position, Surface } from './model'
+import type { LineString, Position, Surface } from './model'
 
 export interface District {
   minLat: number
@@ -19,6 +19,11 @@ export interface OsmDownloadStatus {
   updatedAt: string | null
   loadedDistrict: District | null
   district: District
+}
+
+export interface OsmMapLines {
+  roads: LineString[]
+  trails: LineString[]
 }
 
 export interface SnapProgress {

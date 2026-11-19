@@ -2,10 +2,12 @@ import { IpcChannel } from '@shared/ipc'
 import { handleProtected } from '../auth/guard'
 import { osmStatus, startOsmDownload, stopOsmDownload } from './download'
 import { listOsmWaysInBounds } from '../repository'
-import type { District } from '@shared/osm'
+import type { District, OsmMapLines } from '@shared/osm'
 import { searchSegmentRoads } from './segmentRoads'
 import { assertUnlocked } from '../auth/session'
 export { stopOsmDownload } from './download'
+
+const trailHighways = new Set(['path', 'footway', 'track', 'steps', 'bridleway'])
 
 export function registerOsmIpc(): void {
   handleProtected(IpcChannel.OsmStatus, osmStatus)
@@ -15,7 +17,12 @@ export function registerOsmIpc(): void {
     if (!input || typeof input !== 'object') throw new Error('Не задана область карты')
     const b = input as District
     if (![b.minLng,b.maxLng,b.minLat,b.maxLat].every(Number.isFinite)) throw new Error('Некорректные границы карты')
-    return listOsmWaysInBounds(b).map(way => way.geometry)
+    const lines: OsmMapLines = { roads: [], trails: [] }
+    for (const way of listOsmWaysInBounds(b)) {
+      const group = trailHighways.has(way.tags.highway) ? lines.trails : lines.roads
+      group.push(way.geometry)
+    }
+    return lines
   })
   const searches = new Map<number, { token: unknown; controller: AbortController }>()
   handleProtected(IpcChannel.OsmSearchCancel, ({ sender }, token) => {

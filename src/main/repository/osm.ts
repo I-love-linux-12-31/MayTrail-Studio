@@ -6,6 +6,8 @@ import { bboxOf, parseLineString, parseTags, stringifyLineString, type Bbox } fr
 // osm_way — дороги/тропы, osm_way_rtree — их пространственный индекс,
 // osm_meta — статус выгрузки по району (одна строка с id = 1).
 
+export const osmWayChanges = new EventTarget()
+
 interface OsmWayRow {
   id: number
   osm_id: string
@@ -75,6 +77,7 @@ export function replaceOsmWays(ways: OsmWayInput[]): void {
     storeWays(ways, false)
     db.prepare(`UPDATE osm_meta SET loaded = 1, updated_at = datetime('now') WHERE id = 1`).run()
   })()
+  osmWayChanges.dispatchEvent(new Event('change'))
 }
 
 export function hasEditorCell(key: string): boolean {
@@ -88,6 +91,7 @@ export function saveEditorCells(keys: string[], ways: OsmWayInput[]): void {
     const mark = db.prepare('INSERT OR IGNORE INTO osm_editor_cell(cell) VALUES (?)')
     for (const key of keys) mark.run(key)
   })()
+  if (ways.length) osmWayChanges.dispatchEvent(new Event('change'))
 }
 
 /** Дороги/тропы OSM, чей bbox пересекается с заданным прямоугольником (ФТ-06). */

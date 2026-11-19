@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { IpcChannel, type AppInfo } from '@shared/ipc'
+import { osmWayChanges } from './repository/osm'
 import { registerOsmIpc, stopOsmDownload } from './osm/osmIpc'
 import { registerAuthIpc } from './auth/authIpc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
@@ -107,6 +108,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers()
     registerAuthIpc()
     registerGpxIpc()
+    osmWayChanges.addEventListener('change', () => mainWindow?.webContents.send(IpcChannel.OsmLinesChanged))
     registerOsmIpc()
     registerRoutesIpc()
     registerSettingsIpc()

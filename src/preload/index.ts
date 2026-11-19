@@ -5,6 +5,11 @@ import { IpcChannel, type MayTrailApi } from '@shared/ipc'
 // ограниченный набор модулей Node. Вся работа с диском и SQLite — в основном процессе.
 const api: MayTrailApi = {
   osmLines: area => ipcRenderer.invoke(IpcChannel.OsmLines, area),
+  onOsmLinesChanged(callback) {
+    const listener = () => callback()
+    ipcRenderer.on(IpcChannel.OsmLinesChanged, listener)
+    return () => { ipcRenderer.removeListener(IpcChannel.OsmLinesChanged, listener) }
+  },
   osmStatus: () => ipcRenderer.invoke(IpcChannel.OsmStatus),
   downloadOsm: district => ipcRenderer.invoke(IpcChannel.OsmDownload, district),
   stopOsm: () => ipcRenderer.invoke(IpcChannel.OsmStop),

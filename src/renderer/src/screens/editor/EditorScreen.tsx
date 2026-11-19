@@ -80,7 +80,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [savingLine, setSavingLine] = useState(false)
   const editing = useRef(false)
   const [editPending, setEditPending] = useState(false)
-  const [showRoads, setShowRoads] = useState(false)
+  const satellite = basemap.layer !== 'osm'
+  const [roadVisibility, setRoadVisibility] = useState({ osm: false, satellite: true })
+  const roadView = satellite ? 'satellite' : 'osm'
+  const showRoads = roadVisibility[roadView]
   const [brightness, setBrightness] = useState(1)
   const [showHiddenDashed, setShowHiddenDashed] = useState(true)
   const [archiveTrack, setArchiveTrack] = useState<{ id: number; lines: LineGeometry[] } | null>(null)
@@ -597,7 +600,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             }])}
           />
         )}
-        {showRoads && <OsmRoadLayer theme={basemap.theme} />}
+        {showRoads && <OsmRoadLayer satellite={satellite} />}
         {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }]} dashed color="#db6718" theme={basemap.theme} />}
         {archiveTrack !== null && (
           <TrackOverlay
@@ -686,7 +689,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             {layersOpen && (
               <LayerPanel
                 layer={basemap.layer}
-                showRoads={showRoads} onRoads={setShowRoads}
+                showRoads={showRoads}
+                onRoads={show => setRoadVisibility(current => ({ ...current, [roadView]: show }))}
                 onLayer={onSelectLayer}
                 unavailable={basemap.unavailable}
                 archive={archive}
