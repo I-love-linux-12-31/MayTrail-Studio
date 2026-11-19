@@ -7,7 +7,7 @@ import type { Position } from '@shared/model'
 // XML разбирается лёгким сканером, а не полноценным парсером: внешних
 // зависимостей у проекта нет, а структура GPX проста. Сканер намеренно
 // не раскрывает DTD-сущности (защита от «billion laughs») и пропускает всё,
-// что не относится к геометрии (ele, time, <extensions>).
+// что не относится к геометрии, имени и дате трека.
 //
 // Валидация строгая: файл с битой точкой не импортируется вовсе. Критерий
 // приёмки К3 — «загружено без потери точек» — исключает частичный импорт
@@ -19,13 +19,12 @@ export interface GpxEntity {
   kind: 'track' | 'route'
   /** Имя из <name>; null, если не задано (импорт подставит имя файла). */
   name: string | null
-  /** Все точки сущности по порядку в формате [lng, lat]; дубликаты сохраняются. */
-  points: Position[]
-  /** Число сегментов <trkseg> (для <rte> — 1, если есть точки). */
-  segmentCount: number
+  segments: Position[][]
+  year: number | null
 }
 
 export interface GpxParseResult {
+  metadataYear: number | null
   entities: GpxEntity[]
   /** Путевые точки <wpt> (КП, старт/финиш) — считаются, но не импортируются. */
   waypointCount: number
@@ -196,93 +195,57 @@ function stripBom(xml: string): string {
  * отчёта импорта, если файл пуст, повреждён или не является GPX.
  */
 export function parseGpx(xml: string): GpxParseResult {
-  const result: GpxParseResult = { entities: [], waypointCount: 0 }
-  let depth = 0
+  const result: GpxParseResult = { entities: [], waypointCount: 0, metadataYear: null }
+  const stack: string[] = []
   let sawRoot = false
-  // Текущий <trk>/<rte>, если он открыт, и его уровень вложенности.
   let entity: GpxEntity | null = null
-  let entityDepth = -1
   let pointNumber = 0
-  // Накопитель текста <name> — CDATA и сущности приходят отдельными токенами.
-  let nameBuffer: string[] | null = null
-
-  const finalizeEntity = (): void => {
-    if (entity === null) return
-    if (entity.kind === 'route' && entity.segmentCount === 0 && entity.points.length > 0) {
-      entity.segmentCount = 1
-    }
-    result.entities.push(entity)
-    entity = null
-    entityDepth = -1
-    pointNumber = 0
-    nameBuffer = null
-  }
-
+  let text = ''
   for (const token of tokenize(stripBom(xml))) {
     if (token.kind === 'text') {
-      if (nameBuffer !== null) nameBuffer.push(token.text)
+      if (stack.at(-1) === 'name' || stack.at(-1) === 'time') text += token.text
+      else if (!stack.length && token.text.trim()) throw new GpxParseError('текст вне корневого элемента')
       continue
     }
     if (token.kind === 'open') {
-      const elementDepth = ++depth
-      if (!sawRoot) {
-        if (elementDepth !== 1 || token.name !== 'gpx') {
-          throw new GpxParseError('это не файл GPX: корневой элемент должен быть <gpx>')
-        }
+      const parent = stack.at(-1)
+      stack.push(token.name)
+      const depth = stack.length
+      if (depth === 1) {
+        if (sawRoot || token.name !== 'gpx') throw new GpxParseError('ожидался один корневой элемент <gpx>')
         sawRoot = true
-        continue
-      }
-      if (entity === null && elementDepth === 2 && (token.name === 'trk' || token.name === 'rte')) {
-        entity = {
-          kind: token.name === 'trk' ? 'track' : 'route',
-          name: null,
-          points: [],
-          segmentCount: 0
-        }
-        entityDepth = elementDepth
-        continue
-      }
-      if (entity !== null) {
-        if (token.name === 'name' && elementDepth === entityDepth + 1 && entity.name === null) {
-          nameBuffer = []
-          continue
-        }
-        if (entity.kind === 'track' && token.name === 'trkseg') {
-          entity.segmentCount++
-          continue
-        }
-        if (
-          (entity.kind === 'track' && token.name === 'trkpt') ||
-          (entity.kind === 'route' && token.name === 'rtept')
-        ) {
-          pointNumber++
-          entity.points.push(parsePoint(token.attrs, pointNumber))
-          continue
-        }
-      }
-      if (entity === null && elementDepth === 2 && token.name === 'wpt') {
+      } else if (depth === 2 && (token.name === 'trk' || token.name === 'rte')) {
+        entity = { kind: token.name === 'trk' ? 'track' : 'route', name: null, segments: [], year: null }
+        pointNumber = 0
+      } else if (entity && parent === 'trk' && depth === 3 && token.name === 'trkseg') {
+        entity.segments.push([])
+      } else if (entity && ((parent === 'trkseg' && depth === 4 && token.name === 'trkpt') ||
+                 (parent === 'rte' && depth === 3 && token.name === 'rtept'))) {
+        if (!entity.segments.length) entity.segments.push([])
+        entity.segments[entity.segments.length - 1].push(parsePoint(token.attrs, ++pointNumber))
+      } else if (depth === 2 && token.name === 'wpt') {
         result.waypointCount++
       }
+      text = ''
       continue
     }
-    // close
-    depth--
-    if (nameBuffer !== null && token.name === 'name' && entity !== null) {
-      const name = nameBuffer.join('').trim()
-      if (name !== '') entity.name = name
-      nameBuffer = null
-      continue
-    }
-    if (entity !== null && depth === 1 && (token.name === 'trk' || token.name === 'rte')) {
-      finalizeEntity()
-    }
-  }
 
-  if (!sawRoot) {
-    throw new GpxParseError(xml.trim() === '' ? 'файл пуст' : 'это не файл GPX: корневой элемент должен быть <gpx>')
+    if (stack.pop() !== token.name) throw new GpxParseError(`неожиданный закрывающий тег </${token.name}>`)
+    const parent = stack.at(-1)
+    if (entity && token.name === 'name' && stack.length === 2) entity.name ??= text.trim() || null
+    if (token.name === 'time') {
+      const match = /^(19\d{2}|20\d{2}|2100)-\d{2}-\d{2}(?:T|$)/.exec(text.trim())
+      if (match && Number.isFinite(Date.parse(text.trim()))) {
+        if (entity && (parent === 'trkpt' || parent === 'rtept')) entity.year ??= Number(match[1])
+        else if (parent === 'metadata' || parent === 'gpx') result.metadataYear ??= Number(match[1])
+      }
+    }
+    if (entity && stack.length === 1 && (token.name === 'trk' || token.name === 'rte')) {
+      result.entities.push(entity)
+      entity = null
+    }
+    text = ''
   }
-  if (depth !== 0 || entity !== null) {
-    throw new GpxParseError('файл оборван: есть незакрытые элементы XML')
-  }
+  if (!sawRoot || stack.length) throw new GpxParseError(sawRoot ? 'файл оборван: есть незакрытые элементы XML' : 'файл пуст или не содержит GPX')
   return result
 }

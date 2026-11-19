@@ -5,13 +5,14 @@ import { describeError } from '../lib/format'
 interface Props {
   title: string
   submitLabel: string
+  inputLabel?: string
   initialName?: string
   children?: ReactNode
   onSubmit: (name: string) => Promise<void>
   onClose: () => void
 }
 
-export function ActionDialog({ title, submitLabel, initialName, children, onSubmit, onClose }: Props) {
+export function ActionDialog({ title, submitLabel, inputLabel = 'Название', initialName, children, onSubmit, onClose }: Props) {
   const [name, setName] = useState(initialName ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -33,7 +34,7 @@ export function ActionDialog({ title, submitLabel, initialName, children, onSubm
       <Button variant="primary" disabled={!valid || busy} onClick={() => void submit()}>{submitLabel}</Button>
     </>}>
       {children}
-      {initialName !== undefined && <label className="field">Название
+      {initialName !== undefined && <label className="field">{inputLabel}
         <input className="input" value={name} onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') void submit() }} />
       </label>}

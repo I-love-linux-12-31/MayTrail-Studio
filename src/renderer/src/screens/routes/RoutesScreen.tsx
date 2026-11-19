@@ -21,7 +21,8 @@ export function RoutesScreen() {
   const menu = useMenu()
   const [summaries, setSummaries] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'new' | 'import' | null>(null)
+  const [dialog, setDialog] = useState<'new' | 'importWork' | 'importArchive' | null>(null)
+  const [yearTarget, setYearTarget] = useState<Route | null>(null)
   const [source, setSource] = useState<Route>()
   const [action, setAction] = useState<{ kind: 'rename' | 'archive' | 'delete'; route: Route } | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -44,6 +45,12 @@ export function RoutesScreen() {
 
   function openEditor(routeId: number): void {
     workspace.navigate({ name: 'editor', routeId })
+  }
+
+  function compareArchive(archiveId: number): void {
+    const working = current.find(item => item.route.id === selectedId) ?? current[0]
+    workspace.navigate({ name: 'compare', archiveId, routeId: working?.route.id ?? null,
+      variantId: working?.variants.find(v => v.status === 'approved')?.id ?? null })
   }
 
   function routeMenu(summary: RouteSummary): MenuEntry[] {
@@ -92,7 +99,7 @@ export function RoutesScreen() {
       <header className="app-header">
         <Logo />
         <div className="app-header__spacer" />
-        <Button icon="fileUp" onClick={() => setDialog('import')}>
+        <Button icon="fileUp" onClick={() => setDialog('importWork')}>
           Импорт GPX
         </Button>
         <Button variant="primary" icon="plus" onClick={() => { setSource(undefined); setDialog('new') }}>
@@ -119,7 +126,7 @@ export function RoutesScreen() {
             <div className="routes-section">
               <EmptyState icon="route">
                 Маршрутов в работе пока нет. Создайте новый маршрут или загрузите треки прошлых лет в архив
-                через «Импорт GPX».
+                через «Импорт в архив».
               </EmptyState>
             </div>
           ) : (
@@ -172,14 +179,21 @@ export function RoutesScreen() {
 
         <ArchivePanel
           archive={summaries === null ? null : archive}
-          onImport={() => setDialog('import')}
+          onImport={() => setDialog('importArchive')}
           onOpen={openEditor}
+          onYear={track => setYearTarget(track.route)}
+          onCompare={compareArchive}
           onExport={routeId => void exportRoute(routeId)}
         />
       </div>
 
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
-      {dialog === 'new' && <NewRouteDialog sources={current.map(r => r.route)} initialSource={source} onCreated={openEditor} onClose={() => setDialog(null)} />}
+      {dialog === 'new' && <NewRouteDialog archive={archive.map(r => r.route)} sources={current.map(r => r.route)} initialSource={source} onCreated={openEditor} onClose={() => setDialog(null)} />}
+      {yearTarget && <ActionDialog title="Исправить год" inputLabel="Год" initialName={String(yearTarget.year)}
+        submitLabel="Сохранить" onClose={() => setYearTarget(null)} onSubmit={async value => {
+          await window.maytrail.manageRoute(yearTarget.id, { kind: 'year', year: Number(value) })
+          load()
+        }}><p>{yearTarget.name}</p></ActionDialog>}
       {action && <ActionDialog
         title={action.kind === 'rename' ? 'Переименовать маршрут' : action.kind === 'archive' ? 'Перенести маршрут в архив?' : 'Удалить маршрут?'}
         submitLabel={action.kind === 'delete' ? 'Удалить' : action.kind === 'archive' ? 'Перенести' : 'Сохранить'}
@@ -191,8 +205,11 @@ export function RoutesScreen() {
         }}>
         {action.kind !== 'rename' && <p>{action.route.name} · {action.route.year}</p>}
       </ActionDialog>}
-      {dialog === 'import' && (
+      {(dialog === 'importWork' || dialog === 'importArchive') && (
         <GpxImportDialog
+          defaultDestination={dialog === 'importWork' ? 'work' : 'archive'}
+          onCompare={compareArchive}
+          onOpenEditor={openEditor}
           onClose={imported => {
             setDialog(null)
             if (imported) load()

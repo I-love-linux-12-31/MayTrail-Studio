@@ -8,7 +8,7 @@ import {
   type RouteSummary,
   type RouteTrack
 } from '@shared/ipc'
-import type { LineString, Position, Route, Segment } from '@shared/model'
+import type { LineString, Route, Segment } from '@shared/model'
 import { getRoute, getSegment, listRoutes, listSegmentsByRoute, listVariantSegments, listVariantsByRoute } from './repository'
 import { handleProtected } from './auth/guard'
 import { exportContent, exportVariants } from './variantExport'
@@ -69,7 +69,7 @@ export function registerRoutesIpc(): void {
   handleProtected(IpcChannel.RoutesTrack, (_event, request: unknown): RouteTrack => {
     const routeId = parseRouteId(request)
     const lines = getRouteGeometry(routeId).lines
-    return { routeId, geometry: lines.length ? { type: 'LineString', coordinates: lines.flatMap(line => line.coordinates) } : null }
+    return { routeId, lines }
   })
 
   handleProtected(IpcChannel.RoutesExportFolder, async event => {
@@ -115,24 +115,7 @@ function getRouteGeometry(routeId: number): RouteGeometry {
       .filter((item): item is Segment => item !== undefined)
     return { variantName: variant.name || `Вариант ${variantLetter(variants.indexOf(variant))}`, lines: variantLines(segments) }
   }
-  const geometry = joinSegments(listSegmentsByRoute(routeId))
-  return { variantName: null, lines: geometry ? [geometry] : [] }
-}
-
-/**
- * Склеивает участки в одну линию; стыковая точка двух соседних участков
- * добавляется один раз.
- */
-function joinSegments(segments: readonly Segment[]): LineString | null {
-  const coordinates: Position[] = []
-  for (const segment of segments) {
-    for (const point of segment.geometry.coordinates) {
-      const previous = coordinates[coordinates.length - 1]
-      if (previous !== undefined && previous[0] === point[0] && previous[1] === point[1]) continue
-      coordinates.push(point)
-    }
-  }
-  return coordinates.length >= 2 ? { type: 'LineString', coordinates } : null
+  return { variantName: null, lines: variantLines(listSegmentsByRoute(routeId)) }
 }
 
 function parseRouteId(request: unknown): number {

@@ -24,6 +24,8 @@ export const IpcChannel = {
   AuthLock: 'auth:lock',
   AuthChangePassword: 'auth:change-password',
   GpxPickFiles: 'gpx:pick-files',
+  GpxInspect: 'gpx:inspect',
+  GpxSaveReport: 'gpx:save-report',
   GpxImportFiles: 'gpx:import-files',
   RoutesOpenEditor: 'routes:open-editor',
   RoutesEditSegment: 'routes:edit-segment',
@@ -62,6 +64,7 @@ export interface AppInfo {
 
 /** Файл, выбранный в диалоге импорта GPX. */
 export interface GpxPickedFile {
+  trackYear: number | null
   /** Полный путь на диске — возвращается в основном процесс при импорте. */
   path: string
   /** Имя файла с расширением — для показа пользователю. */
@@ -80,12 +83,14 @@ export interface GpxRouteReport {
   imported: boolean
   /** Причина пропуска; для загруженных — null. */
   error: string | null
-  /** Геометрия загруженного маршрута: renderer показывает её на карте для проверки. */
-  geometry: LineString | null
 }
+
+export type GpxDestination = 'archive' | 'work'
 
 /** Строка отчёта по одному файлу. */
 export interface GpxFileReport {
+  destination: GpxDestination
+  year: number
   fileName: string
   /** Ошибка уровня файла (повреждён, не GPX, нет треков); тогда routes пуст. */
   error: string | null
@@ -140,13 +145,14 @@ export type VariantAction =
   | { kind: 'rename'; name: string }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
-export type RouteAction = { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
+export type RouteAction = { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
 
 export type BranchAnchor =
   | { variantId: number; nodeId: number; index: number }
   | { variantId: number; segmentId: number; edgeIndex: number; expected: Position[] }
 
 export interface NewRouteRequest {
+  archiveFrom?: number
   copyFrom?: number
   name: string
   year: number
@@ -188,8 +194,7 @@ export type SegmentEditRequest = SegmentEdit & {
 /** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
 export interface RouteTrack {
   routeId: number
-  /** null — у маршрута нет ни одного участка. */
-  geometry: LineString | null
+  lines: LineString[]
 }
 
 /** Формат экспорта маршрута (ФТ-11): GPX, KML или KMZ. */
@@ -273,9 +278,11 @@ export interface MayTrailApi {
   /** Смена пароля (настройки): нужен верный текущий пароль. */
   changePassword(currentPassword: string, newPassword: string): Promise<AuthResult>
   /** Открывает диалог выбора GPX-файлов (можно несколько); null — выбор отменён. */
-  pickGpxFiles(): Promise<GpxPickedFile[] | null>
-  /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
-  importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
+  inspectGpxPaths(paths: string[]): Promise<GpxPickedFile[]>
+  saveGpxReport(text: string): Promise<boolean>
+  pickGpxFiles(folder?: boolean): Promise<GpxPickedFile[] | null>
+  /** При отсутствии назначения сохраняет маршруты в архив. */
+  importGpxFiles(paths: string[], year: number, destination?: GpxDestination): Promise<GpxImportReport>
   createEmptyRoute(request: NewRouteRequest): Promise<number>
   drawRouteLine(request: DrawLineRequest): Promise<EditorDetails>
   openRouteEditor(routeId: number): Promise<EditorDetails>

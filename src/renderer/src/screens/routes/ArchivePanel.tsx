@@ -14,6 +14,8 @@ interface ArchivePanelProps {
   archive: RouteSummary[] | null
   onImport: () => void
   onOpen: (routeId: number) => void
+  onYear: (track: RouteSummary) => void
+  onCompare: (id: number) => void
   onExport: (routeId: number) => void
 }
 
@@ -24,7 +26,7 @@ interface YearGroup {
   tracks: RouteSummary[]
 }
 
-export function ArchivePanel({ archive, onImport, onOpen, onExport }: ArchivePanelProps) {
+export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCompare }: ArchivePanelProps) {
   const toasts = useToasts()
   const menu = useMenu()
   const [query, setQuery] = useState('')
@@ -50,10 +52,10 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport }: ArchivePan
       {
         label: 'Сравнить с текущим маршрутом',
         icon: 'history',
-        onSelect: () => toasts.notImplemented('Сравнить с текущим маршрутом')
+        onSelect: () => onCompare(track.route.id)
       },
       { label: 'Экспорт…', icon: 'download', onSelect: () => onExport(track.route.id) },
-      { label: 'Исправить год…', icon: 'pencil', onSelect: () => toasts.notImplemented('Исправить год') },
+      { label: 'Исправить год…', icon: 'pencil', onSelect: () => onYear(track) },
       { kind: 'separator' },
       {
         label: 'Удалить из архива',

@@ -12,7 +12,7 @@ import {
   setVariantSegments
 } from './repository'
 import { branchPrefix } from './routeTopology'
-import { copyRouteContents } from './routeManagement'
+import { copyRouteContents, startFromArchive } from './routeManagement'
 import { getRouteDetails } from './routeOverview'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,6 +31,8 @@ export function createEmptyRoute(request: unknown): number {
   const name = request.name.trim()
   return openDatabase().transaction(() => {
     const route = createRoute({ name, year, doNotSnap })
+    if (request.archiveFrom !== undefined && request.copyFrom !== undefined) throw new Error('Выберите одну основу маршрута')
+    if (request.archiveFrom !== undefined) startFromArchive(request.archiveFrom, route.id, doNotSnap)
     if (request.copyFrom !== undefined) copyRouteContents(request.copyFrom, route.id)
     return route.id
   })()

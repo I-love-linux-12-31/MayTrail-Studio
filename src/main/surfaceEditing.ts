@@ -1,6 +1,6 @@
 import { SURFACES, type Segment, type Variant } from '@shared/model'
 import { segmentLengthM } from './routeOverview'
-import { variantNodeIds } from '@shared/variantPath'
+import { variantSteps } from '@shared/variantPath'
 import {
   createSurface, deleteSurface, getSegment, listSurfacesBySegment, listVariantSegments, updateVariant
 } from './repository'
@@ -27,7 +27,7 @@ export function editSurface(segment: Segment, owners: Variant[], active: Variant
     if (active) {
       const path = listVariantSegments(active.id).map(link => getSegment(link.segmentId)!)
       const index = path.findIndex(s => s.id === segment.id)
-      if (variantNodeIds(path)[index] !== segment.startNodeId) [from, to] = [length - to, length - from]
+      if (variantSteps(path)[index].reverse) [from, to] = [length - to, length - from]
     }
   }
   if (from < 0 || to > length || from >= to) throw new Error('Границы должны находиться внутри участка, начало — раньше конца')

@@ -1,3 +1,4 @@
+import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
 import { testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
@@ -216,6 +217,8 @@ function testDeleteSharedSegment(): void {
 }
 
 async function run(): Promise<void> {
+  await withTestDatabase(testArchiveImport)
+  console.log('OK: импорт папки, годы, разрывы и дубликаты точек, независимый маршрут из архива')
   await withTestDatabase(testVariantExport)
   console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
   await withTestDatabase(testRouteApprovalAndSurface)

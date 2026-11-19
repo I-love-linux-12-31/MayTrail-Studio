@@ -11,8 +11,10 @@ const api: MayTrailApi = {
   lock: () => ipcRenderer.invoke(IpcChannel.AuthLock),
   changePassword: (currentPassword, newPassword) =>
     ipcRenderer.invoke(IpcChannel.AuthChangePassword, { currentPassword, newPassword }),
-  pickGpxFiles: () => ipcRenderer.invoke(IpcChannel.GpxPickFiles),
-  importGpxFiles: (paths, year) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year }),
+  pickGpxFiles: folder => ipcRenderer.invoke(IpcChannel.GpxPickFiles, folder),
+  inspectGpxPaths: paths => ipcRenderer.invoke(IpcChannel.GpxInspect, paths),
+  saveGpxReport: text => ipcRenderer.invoke(IpcChannel.GpxSaveReport, text),
+  importGpxFiles: (paths, year, destination) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year, destination }),
   openRouteEditor: routeId => ipcRenderer.invoke(IpcChannel.RoutesOpenEditor, { routeId }),
   manageVariant: (routeId, variantId, action) => ipcRenderer.invoke(IpcChannel.RoutesVariant, { routeId, variantId, ...action }),
   moveRouteNode: (routeId, nodeId, from, to, confirmedVariantId) => ipcRenderer.invoke(IpcChannel.RoutesMoveNode, { routeId, nodeId, from, to, confirmedVariantId }),

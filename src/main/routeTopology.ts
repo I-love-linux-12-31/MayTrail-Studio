@@ -1,6 +1,6 @@
 import type { Position, Segment, Variant } from '@shared/model'
 import { isPosition } from '@shared/model'
-import { nodeConnections, variantNodeIds } from '@shared/variantPath'
+import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { getRouteDetails } from './routeOverview'
 import {
   createNode, createSegment, createSurface, deleteSurface, getSegment,
@@ -24,8 +24,8 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
   const paths = owners.map(v => {
     const ids = listVariantSegments(v.id).map(link => link.segmentId)
     const i = ids.indexOf(segment.id)
-    const nodes = variantNodeIds(ids.map(id => getSegment(id)!))
-    return { variantId: v.id, ids, i, reversed: nodes[i] === segment.endNodeId && segment.startNodeId !== segment.endNodeId }
+    const nodes = variantSteps(ids.map(id => getSegment(id)!))
+    return { variantId: v.id, ids, i, reversed: nodes[i].reverse }
   })
   const node = createNode(segment.routeId, point[1], point[0])
   updateSegment(segment.id, { endNodeId: node.id, geometry: { type: 'LineString', coordinates: left }, lengthM: leftM })
@@ -72,8 +72,8 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position) 
   const node = details.nodes.find(n => n.id === nodeId)
   if (!node || typeof index !== 'number' || !Number.isInteger(index)) throw new Error('Не найден узел варианта')
   const segments = new Map(details.segments.map(s => [s.id, s]))
-  const ids = variantNodeIds(variant.segmentIds.map(id => segments.get(id)!))
-  if (ids[index] !== node.id || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
+  const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!))
+  if ((ids[index]?.start !== node.id && ids[index - 1]?.end !== node.id) || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
   return { node, prefix: variant.segmentIds.slice(0, index) }
 }
 

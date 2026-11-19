@@ -76,7 +76,7 @@ function renderScreen(screen: Screen) {
     case 'editor':
       return <EditorScreen key={screen.routeId} routeId={screen.routeId} />
     case 'compare':
-      return <CompareScreen key={screen.routeId} routeId={screen.routeId} variantId={screen.variantId} />
+      return <CompareScreen archiveId={screen.archiveId} key={screen.routeId} routeId={screen.routeId} variantId={screen.variantId} />
     case 'settings':
       return <SettingsScreen section={screen.section} back={screen.back} />
   }

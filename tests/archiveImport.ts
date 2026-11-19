@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { inspectGpxPaths } from '../src/main/gpx/gpxIpc'
+import { importGpxFiles } from '../src/main/gpx/importGpx'
+import { parseGpx } from '../src/main/gpx/parseGpx'
+import { createEmptyRoute } from '../src/main/routeDrawing'
+import { openRouteEditor } from '../src/main/routeHistory'
+import { manageRoute } from '../src/main/routeManagement'
+import { listRoutes } from '../src/main/repository'
+import { getRouteDetails } from '../src/main/routeOverview'
+import { editRouteSegment } from '../src/main/segmentEditing'
+import { exportVariants } from '../src/main/variantExport'
+import { variantLines } from '../src/shared/variantPath'
+
+export async function testArchiveImport() {
+  const folder = await mkdtemp(join(tmpdir(), 'maytrail-gpx-archive-'))
+  try {
+    const nested = join(folder, 'вложенная')
+    await mkdir(nested)
+    const xml = `<gpx><metadata><time>2020-03-09T08:00:00Z</time></metadata>
+      <trk><name>Две части</name><trkseg><trkpt lat="57" lon="60"><time>2014-03-09T08:00:00Z</time></trkpt>
+      <trkpt lat="57" lon="60"/><trkpt lat="57" lon="60.01"/></trkseg>
+      <trkseg><trkpt lat="57.1" lon="60.1"/><trkpt lat="57.1" lon="60.11"/></trkseg></trk>
+      <rte><name>Ещё один</name><rtept lat="57" lon="60"/><rtept lat="57" lon="61"/></rte><wpt lat="57" lon="60"/></gpx>`
+    const broken = '<gpx><trk></rte></gpx>'
+    const goodPath = join(nested, 'маршруты_2012.GPX')
+    await writeFile(goodPath, xml)
+    await writeFile(join(folder, 'ошибка_2011.gpx'), broken)
+    const picked = await inspectGpxPaths([folder, goodPath])
+    assert.equal(picked.length, 2)
+    assert.equal(picked.find(f => f.path === goodPath)?.trackYear, 2014)
+    const result = importGpxFiles([{ fileName: 'маршруты.gpx', content: xml }, { fileName: 'ошибка.gpx', content: broken }], 2015)
+    assert.equal(result.importedRoutes, 2)
+    assert.equal(result.files[0].waypointCount, 1)
+    assert.match(result.files[1].error!, /тег/)
+    assert.equal(result.files[0].destination, 'archive')
+    const [entry, other] = result.files[0].routes
+    assert.notEqual(entry.routeId, other.routeId)
+    assert.equal(entry.pointCount, 5)
+    const id = entry.routeId!
+    manageRoute(id, { kind: 'year', year: 2016 })
+    const archive = getRouteDetails(id)
+    assert.equal(archive.route.year, 2016)
+    const expected = parseGpx(xml).entities[0].segments
+    assert.deepEqual(variantLines(archive.segments).map(line => line.coordinates), expected)
+    assert.ok(entry.lengthM! < 2000)
+    const [file] = await exportVariants({ routeId: id, folder, formats: ['gpx'], variantIds: [archive.variants[0].id] })
+    assert.deepEqual(parseGpx(await readFile(file, 'utf8')).entities[0].segments, expected)
+    const workId = createEmptyRoute({ archiveFrom: id, year: 2027, name: 'Копия трека', doNotSnap: true })
+    const work = openRouteEditor(workId)
+    assert.equal(work.route.isArchive, false)
+    assert.deepEqual(work.variants.map(v => v.status), ['draft'])
+    assert.ok(work.nodes.every(n => !archive.nodes.some(a => a.id === n.id)))
+    assert.deepEqual(variantLines(work.segments).map(line => line.coordinates), expected)
+    const segment = work.segments[1]
+    const edited = editRouteSegment(workId, { kind: 'split', segmentId: segment.id, variantId: work.variants[0].id,
+      expected: segment.geometry.coordinates, index: 1, point: [60.105, 57.1] })
+    assert.equal(edited.segments.length, 3)
+    assert.deepEqual(getRouteDetails(id), archive)
+
+    const before = listRoutes(true)
+    const direct = importGpxFiles([{ fileName: 'рабочие.gpx', content: xml }], 1984, 'work')
+    const added = listRoutes(true).filter(route => !before.some(old => old.id === route.id))
+    assert.deepEqual(added.map(route => route.id).sort(), direct.files[0].routes.map(route => route.routeId).sort())
+    assert.equal(added.length, 2)
+    assert.ok(added.every(route => route.year === 1984 && !route.isArchive))
+    assert.equal(direct.files[0].destination, 'work')
+    const editor = openRouteEditor(direct.files[0].routes[0].routeId!)
+    assert.deepEqual(editor.variants.map(variant => variant.status), ['draft'])
+    assert.deepEqual(variantLines(editor.segments).map(line => line.coordinates), expected)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}

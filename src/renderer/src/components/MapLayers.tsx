@@ -205,7 +205,7 @@ export function RouteLayers({
 }
 
 interface TrackOverlayProps {
-  geometry: LineString | null
+  lines: LineString[]
   color: string
   /** Подпись у начала (или конца) трека — год. */
   label?: string
@@ -215,14 +215,14 @@ interface TrackOverlayProps {
 }
 
 /** Архивный трек поверх карты (ФТ-09, макеты E9, C1). */
-export function TrackOverlay({ geometry, color, label, labelAtEnd, dashed, theme }: TrackOverlayProps) {
+export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme }: TrackOverlayProps) {
   const { map, isCurrent } = useMap()
 
   useEffect(() => {
-    if (!isCurrent(map) || geometry === null || geometry.coordinates.length === 0) return
+    if (!isCurrent(map) || !lines.length) return
     const group = L.layerGroup()
     const resolved = resolveCssColor(color)
-    const latlngs = geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
+    const latlngs = lines.map(line => line.coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
     L.polyline(latlngs, {
       color: resolved,
       weight: 3,
@@ -231,7 +231,7 @@ export function TrackOverlay({ geometry, color, label, labelAtEnd, dashed, theme
       interactive: false
     }).addTo(group)
     if (label !== undefined) {
-      L.marker(labelAtEnd ? latlngs[latlngs.length - 1] : latlngs[0], {
+      L.marker(labelAtEnd ? latlngs[latlngs.length - 1].at(-1)! : latlngs[0][0], {
         icon: L.divIcon({ className: 'track-label', html: `<span style="background:${resolved}">${label}</span>`, iconSize: [0, 0] }),
         interactive: false,
         keyboard: false
@@ -241,7 +241,7 @@ export function TrackOverlay({ geometry, color, label, labelAtEnd, dashed, theme
     return () => {
       group.remove()
     }
-  }, [map, geometry, color, label, labelAtEnd, dashed, theme])
+  }, [map, lines, color, label, labelAtEnd, dashed, theme])
 
   return null
 }

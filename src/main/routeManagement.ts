@@ -1,7 +1,8 @@
+import { variantLines } from '@shared/variantPath'
 import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
 import {
-  approveVariant, listVariantsByRoute, createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
+  approveVariant, listVariantsByRoute, polylineLengthM, createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
   getRoute, getVariant, listVariantSegments, setVariantSegments, updateRoute, updateVariant
 } from './repository'
 
@@ -29,9 +30,35 @@ export function copyRouteContents(sourceId: unknown, routeId: number): void {
   }
 }
 
+export function startFromArchive(sourceId: unknown, routeId: number, doNotSnap: boolean): void {
+  if (typeof sourceId !== 'number') throw new Error('Выберите архивный трек')
+  const source = getRouteDetails(sourceId)
+  if (!source.route.isArchive) throw new Error('Выберите трек из архива')
+  const variant = source.variants.find(v => v.status === 'approved') ?? source.variants[0]
+  const segments = new Map(source.segments.map(s => [s.id, s]))
+  const lines = variantLines(variant ? variant.segmentIds.map(id => segments.get(id)!) : source.segments)
+  if (!lines.length) throw new Error('У архивного трека нет линии')
+  const copy = createVariant({ routeId })
+  setVariantSegments(copy.id, lines.map(geometry => {
+    const first = geometry.coordinates[0]
+    const last = geometry.coordinates[geometry.coordinates.length - 1]
+    return createSegment({ routeId, startNodeId: createNode(routeId, first[1], first[0]).id,
+      endNodeId: createNode(routeId, last[1], last[0]).id, geometry,
+      lengthM: polylineLengthM(geometry.coordinates), doNotSnap }).id
+  }))
+}
+
 export function manageRoute(routeId: number, req: Record<string, unknown>): void {
   if (!getRoute(routeId)) throw new Error('Маршрут не найден')
   switch (req.kind) {
+    case 'year': {
+      const year = req.year
+      if (!getRoute(routeId)?.isArchive || typeof year !== 'number' || !Number.isInteger(year) || year < 1900 || year > 2100) {
+        throw new Error('Для архивного трека укажите год от 1900 до 2100')
+      }
+      updateRoute(routeId, { year })
+      return
+    }
     case 'rename': updateRoute(routeId, { name: readName(req.name) }); return
     case 'archive': updateRoute(routeId, { isArchive: true }); return
     case 'delete': deleteRoute(routeId); return

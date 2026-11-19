@@ -77,7 +77,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [editPending, setEditPending] = useState(false)
   const [brightness, setBrightness] = useState(1)
   const [showHiddenDashed, setShowHiddenDashed] = useState(true)
-  const [archiveTrack, setArchiveTrack] = useState<{ id: number; geometry: LineGeometry | null } | null>(null)
+  const [archiveTrack, setArchiveTrack] = useState<{ id: number; lines: LineGeometry[] } | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
 
   useEffect(() => {
@@ -123,9 +123,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const branchStarts = useMemo<BranchStart[]>(() => {
     if (!details || !active) return []
     const nodes = new Map(details.nodes.map(n => [n.id, n]))
-    return active.nodes.map((step, index) => {
+    return active.nodes.map(step => {
       const n = nodes.get(step.nodeId)!
-      return { nodeId: n.id, variantId: active.variant.id, index, label: step.label, point: [n.lng, n.lat] }
+      return { nodeId: n.id, variantId: active.variant.id, index: step.prefixLength, label: step.label, point: [n.lng, n.lat] }
     })
   }, [details, active])
 
@@ -179,10 +179,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         setArchiveTrack(null)
         return
       }
-      setArchiveTrack({ id, geometry: null })
+      setArchiveTrack({ id, lines: [] })
       window.maytrail
         .getRouteTrack(id)
-        .then(track => setArchiveTrack(current => (current?.id === id ? { id, geometry: track.geometry } : current)))
+        .then(track => setArchiveTrack(current => (current?.id === id ? { id, lines: track.lines } : current)))
         .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
     },
     [toasts]
@@ -553,7 +553,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         {archiveTrack !== null && (
           <TrackOverlay
-            geometry={archiveTrack.geometry}
+            lines={archiveTrack.lines}
             color="var(--line-archive)"
             label={String(archive.find(item => item.route.id === archiveTrack.id)?.route.year ?? '')}
             dashed

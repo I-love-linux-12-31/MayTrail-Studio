@@ -30,11 +30,12 @@ const STATE_LABEL: Record<SegmentState, { text: string; icon: IconName; warn: bo
 }
 
 interface CompareScreenProps {
-  routeId: number
+  routeId: number | null
+  archiveId?: number
   variantId: number | null
 }
 
-export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
+export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenProps) {
   const workspace = useWorkspace()
   const toasts = useToasts()
   const basemap = useBasemap()
@@ -42,7 +43,7 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
   const [archive, setArchive] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [trackId, setTrackId] = useState<number | null>(null)
-  const [track, setTrack] = useState<{ details: RouteDetails; geometry: LineString | null } | null>(null)
+  const [track, setTrack] = useState<{ details: RouteDetails; lines: LineString[] } | null>(null)
   const [neighborEnabled, setNeighborEnabled] = useState(true)
   const [neighborYear, setNeighborYear] = useState<number | null>(null)
   const [neighborLines, setNeighborLines] = useState<LineString[]>([])
@@ -52,13 +53,13 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([window.maytrail.getRouteDetails(routeId), window.maytrail.getRoutesOverview()])
+    Promise.all([routeId === null ? null : window.maytrail.getRouteDetails(routeId), window.maytrail.getRoutesOverview()])
       .then(([loaded, overview]) => {
         if (cancelled) return
         const archived = overview.filter(item => item.route.isArchive && item.route.id !== routeId)
         setDetails(loaded)
         setArchive(archived)
-        setTrackId(archived[0]?.route.id ?? null)
+        setTrackId(archived.find(a => a.route.id === archiveId)?.route.id ?? archived[0]?.route.id ?? null)
       })
       .catch((reason: unknown) => {
         if (!cancelled) setLoadError(describeError(reason))
@@ -66,7 +67,7 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
     return () => {
       cancelled = true
     }
-  }, [routeId])
+  }, [routeId, archiveId])
 
   // Выбранный архивный трек: участки и линия.
   useEffect(() => {
@@ -77,7 +78,7 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
     let cancelled = false
     Promise.all([window.maytrail.getRouteDetails(trackId), window.maytrail.getRouteTrack(trackId)])
       .then(([trackDetails, trackLine]) => {
-        if (!cancelled) setTrack({ details: trackDetails, geometry: trackLine.geometry })
+        if (!cancelled) setTrack({ details: trackDetails, lines: trackLine.lines })
       })
       .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
     return () => {
@@ -116,7 +117,7 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
     const ids = archive.filter(item => item.route.year === neighborYear).map(item => item.route.id)
     Promise.all(ids.map(id => window.maytrail.getRouteTrack(id)))
       .then(tracks => {
-        if (!cancelled) setNeighborLines(tracks.flatMap(item => (item.geometry !== null ? [item.geometry] : [])))
+        if (!cancelled) setNeighborLines(tracks.flatMap(item => item.lines))
       })
       .catch(() => undefined)
     return () => {
@@ -130,15 +131,15 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
     const variant = details.variants[index]
     if (variant === undefined) return null
     const stats = computeVariantStats(details, variant, index, speedsOf(null))
-    return { letter: stats.letter, geometry: variantGeometry(stats) }
+    return { letter: stats.letter, lines: variantGeometry(stats) }
   }, [details, variantId])
 
   const alignTolerance = tolerance ?? workspace.settings?.alignToleranceM ?? 30
   const fitLines = useMemo(
-    () => [track?.geometry, currentLine?.geometry].filter((line): line is LineString => line != null),
+    () => [...(track?.lines ?? []), ...(currentLine?.lines ?? [])],
     [track, currentLine]
   )
-  const backToEditor = () => workspace.navigate({ name: 'editor', routeId })
+  const backToEditor = () => workspace.navigate(routeId === null ? { name: 'routes' } : { name: 'editor', routeId })
 
   if (loadError !== null) {
     return (
@@ -162,38 +163,29 @@ export function CompareScreen({ routeId, variantId }: CompareScreenProps) {
           if (tool !== 'select') toasts.notImplemented(TOOLS[tool].label)
         }}
       >
-        {neighborLines.map((line, index) => (
-          <TrackOverlay
-            key={index}
-            geometry={line}
-            color="var(--line-neighbor)"
-            dashed
-            label={index === 0 && neighborYear !== null ? String(neighborYear) : undefined}
-            labelAtEnd
-            theme={basemap.theme}
-          />
-        ))}
+        <TrackOverlay lines={neighborLines} color="var(--line-neighbor)" dashed
+          label={neighborYear !== null ? String(neighborYear) : undefined} labelAtEnd theme={basemap.theme} />
         {currentLine !== null && (
-          <TrackOverlay geometry={currentLine.geometry} color="var(--line-black)" theme={basemap.theme} />
+          <TrackOverlay lines={currentLine.lines} color="var(--line-black)" theme={basemap.theme} />
         )}
         {track !== null && (
           <TrackOverlay
-            geometry={track.geometry}
+            lines={track.lines}
             color="var(--line-archive)"
             label={trackYear !== undefined ? String(trackYear) : undefined}
             theme={basemap.theme}
           />
         )}
         {/* Подгоняем, когда загружен и маршрут, и выбранный трек (если он есть). */}
-        <FitOnce lines={details !== null && archive !== null && (trackId === null || track !== null) ? fitLines : null} />
+        <FitOnce lines={(routeId === null || details !== null) && archive !== null && (trackId === null || track !== null) ? fitLines : null} />
 
         <aside className="editor-sidebar floating">
           <div className="editor-sidebar__head">
-            <IconButton icon="chevronLeft" label="К редактору" onClick={backToEditor} />
+            <IconButton icon="chevronLeft" label={routeId === null ? 'К маршрутам' : 'К редактору'} onClick={backToEditor} />
             <div className="editor-sidebar__route">
               <div className="editor-sidebar__name">Сравнение с архивом</div>
               <div className="editor-sidebar__status">
-                {details?.route.name ?? 'Загрузка…'}
+                {details?.route.name ?? (routeId === null ? 'Архивные треки' : 'Загрузка…')}
                 {currentLine !== null ? ` · вариант ${currentLine.letter}` : ''}
               </div>
             </div>

@@ -13,33 +13,33 @@ function reversedAt(segments: readonly Ends[], index: number, previous?: number)
   return connects(startNodeId) && !connects(endNodeId)
 }
 
-/** Порядок узлов по ходу варианта. Общий участок может проходиться в обратную сторону. */
-export function variantNodeIds(segments: readonly Ends[]): number[] {
-  const ids: number[] = []
-  segments.forEach((segment, index) => {
-    const reverse = reversedAt(segments, index, ids[ids.length - 1])
-    if (!index) ids.push(reverse ? segment.endNodeId : segment.startNodeId)
-    ids.push(reverse ? segment.startNodeId : segment.endNodeId)
+/** Обе границы каждого участка в направлении обхода, в том числе после разрыва. */
+export function variantSteps(segments: readonly Ends[]) {
+  let previous: number | undefined
+  return segments.map((segment, index) => {
+    const reverse = reversedAt(segments, index, previous)
+    const start = reverse ? segment.endNodeId : segment.startNodeId
+    const end = reverse ? segment.startNodeId : segment.endNodeId
+    const beginsPart = start !== previous
+    previous = end
+    return { start, end, reverse, beginsPart }
   })
-  return ids
 }
 
 /** Разрыв в цепочке участков означает отдельную линию в том же треке. */
 export function variantLines(segments: readonly Segment[]): LineString[] {
   const lines: LineString[] = []
-  let previous: number | undefined
+  const steps = variantSteps(segments)
   segments.forEach((segment, index) => {
-    const reverse = reversedAt(segments, index, previous)
-    const start = reverse ? segment.endNodeId : segment.startNodeId
-    if (start !== previous) lines.push({ type: 'LineString', coordinates: [] })
+    const { reverse, beginsPart } = steps[index]
+    if (beginsPart) lines.push({ type: 'LineString', coordinates: [] })
     const coordinates = lines[lines.length - 1].coordinates
     const points = segment.geometry.coordinates
     for (let i = 0; i < points.length; i++) {
       const point = points[reverse ? points.length - 1 - i : i]
       const last = coordinates[coordinates.length - 1]
-      if (!last || last[0] !== point[0] || last[1] !== point[1]) coordinates.push(point)
+      if (i || beginsPart || !last || last[0] !== point[0] || last[1] !== point[1]) coordinates.push(point)
     }
-    previous = reverse ? segment.startNodeId : segment.endNodeId
   })
   return lines.filter(line => line.coordinates.length >= 2)
 }
