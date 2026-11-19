@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import * as L from 'leaflet'
+import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
 import type { LineString } from '@shared/model'
 import { tileLayerDef } from '@shared/tileLayers'
 import { useMap } from '../../components/MapView'
@@ -33,7 +34,7 @@ export function OsmRoadLayer({ satellite }: { satellite: boolean }) {
 
     function refresh() {
       const version = ++generation
-      if (currentMap.getZoom() < 13) { group.clearLayers(); return }
+      if (currentMap.getZoom() < OSM_ROADS_MIN_ZOOM) { group.clearLayers(); return }
       const b = currentMap.getBounds()
       void window.maytrail.osmLines({ minLat: b.getSouth(), minLng: b.getWest(), maxLat: b.getNorth(), maxLng: b.getEast() })
         .then(({ roads, trails }) => {

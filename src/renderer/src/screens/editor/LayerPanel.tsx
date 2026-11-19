@@ -1,3 +1,4 @@
+import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
 import type { RouteSummary } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { useEffect, useRef } from 'react'
@@ -87,7 +88,7 @@ export function LayerPanel(props: LayerPanelProps) {
       <div className="layer-panel__divider" />
       <div className="section-label">Слои</div>
       <div className="layer-panel__group">
-        <label className="check-row" title="Локальные дороги отображаются при масштабе от 13">
+        <label className="check-row" title={`Локальные тропы и дороги видны с уровня приближения ${OSM_ROADS_MIN_ZOOM}`}>
           <input type="checkbox" checked={props.showRoads} onChange={e => props.onRoads(e.target.checked)} />
           Тропы и дороги OSM
         </label>

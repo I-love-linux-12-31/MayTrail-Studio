@@ -7,6 +7,9 @@ export interface District {
   maxLng: number
 }
 
+/** С этого масштаба редактор запрашивает локальную сеть дорог для видимой области. */
+export const OSM_ROADS_MIN_ZOOM = 17
+
 export const DEFAULT_MAP_DISTRICT: District = { minLat: 56.37, minLng: 60.14, maxLat: 57.06, maxLng: 61.12 }
 
 export interface OsmDownloadStatus {
