@@ -6,6 +6,7 @@ import { openRouteEditor, replayRouteEdit } from '../src/main/routeHistory'
 import { createOverpassFetcher, OverpassUnavailable, osmStatus, parseWays, startOsmDownload, stopOsmDownload } from '../src/main/osm/download'
 import { createEditorRoadFetcher } from '../src/main/osm/editorRoadFetcher'
 import { searchSegmentRoads, segmentCells } from '../src/main/osm/segmentRoads'
+import { prefetchRouteRoads } from '../src/main/osm/prefetch'
 import { findSnap } from '../src/main/osm/snapping'
 import { editRouteSegment } from '../src/main/segmentEditing'
 import { createSurface, replaceOsmWays, type OsmWayInput } from '../src/main/repository'
@@ -248,5 +249,50 @@ export async function testOsm() {
   const diagonal = segmentCells([[30.005, 59.005], [30.205, 59.205]], 25, null)
   assert.ok(diagonal.size < 400)
   assert.ok(!diagonal.has('fine:12002,23680'))
+  // Проверяем пустой региональный кэш, иначе пропуск запроса снаружи
+  // нельзя отличить от попадания в кэш самого района.
+  db.prepare('UPDATE osm_meta SET loaded=0, updated_at=NULL, district=NULL WHERE id=1').run()
+  const routeOutside = getRouteDetails(localRoute)
+  const localDetails = getRouteDetails(id)
+  const editorRoute = { ...localDetails, segments: localDetails.segments.map(s => ({ ...s, doNotSnap: false })) }
+  let finishDistrict!: (ways: OsmWayInput[]) => void
+  const requests: string[] = []
+  const fetchRegion = (box: string) => {
+    requests.push(box)
+    return new Promise<OsmWayInput[]>(resolve => { finishDistrict = resolve })
+  }
+  prefetchRouteRoads(routeOutside, true, fetchRegion)
+  prefetchRouteRoads(routeOutside, false, fetchRegion)
+  prefetchRouteRoads({ ...editorRoute, route: { ...editorRoute.route, doNotSnap: true } }, true, fetchRegion)
+  assert.deepEqual(requests, [])
+  prefetchRouteRoads(editorRoute, true, fetchRegion)
+  assert.equal(osmStatus().running, true)
+  prefetchRouteRoads(editorRoute, true, fetchRegion)
+  assert.deepEqual(requests, ['56,60,56.1,61'])
+  finishDistrict([road])
+  await idle()
+  assert.deepEqual(osmStatus().loadedDistrict, row)
+  prefetchRouteRoads(editorRoute, true, offline)
+  assert.equal(osmStatus().running, false)
+  // Район покрывает линию с допуском, но не всю запрошенную ячейку на границе.
+  const edge: Position[] = [[32.006, 58.006], [32.007, 58.006]]
+  const narrowDistrict = { minLat: 58.0055, maxLat: 58.0065, minLng: 32.0055, maxLng: 32.0075 }
+  const edgeRoad = way('900', ...edge)
+  const edgeRoute = createEmptyRoute({ name: 'У границы района', year: 2027, doNotSnap: false })
+  const edgeSegment = drawRouteLine({ routeId: edgeRoute, existingVariantCount: 0, points: edge }).segments[0]
+  startOsmDownload(narrowDistrict, fetchRegion)
+  let failLookup!: (error: Error) => void
+  let segmentRequests = 0
+  const lookup = searchSegmentRoads(edgeSegment.id, signal, () => {}, async () => {
+    segmentRequests++
+    return new Promise<OsmWayInput[]>((_, reject) => { failLookup = reject })
+  })
+  assert.equal(segmentRequests, 1)
+  finishDistrict([edgeRoad])
+  await idle()
+  assert.deepEqual(osmStatus().loadedDistrict, narrowDistrict)
+  failLookup(new Error('HTTP 504'))
+  assert.equal((await lookup)[0].osmId, edgeRoad.osmId)
+  assert.equal(segmentRequests, 1)
 
 }

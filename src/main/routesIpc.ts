@@ -14,6 +14,7 @@ import { handleProtected } from './auth/guard'
 import { exportContent, exportVariants } from './variantExport'
 import { variantLines } from '@shared/variantPath'
 import { variantLetter } from '@shared/exportNames'
+import { prefetchRouteRoads } from './osm/prefetch'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from './routeHistory'
 import { manageRoute, manageVariant } from './routeManagement'
 import { moveEditorNode } from './routeTopology'
@@ -35,9 +36,16 @@ interface RouteGeometry {
 
 export function registerRoutesIpc(): void {
   handleProtected(IpcChannel.RoutesCreate, (_event, request) => createEmptyRoute(request))
-  handleProtected(IpcChannel.RoutesOpenEditor, (_event, request) => openRouteEditor(parseRouteId(request)))
-  handleProtected(IpcChannel.RoutesDrawLine, (_event, request) =>
-    recordRouteEdit(parseRouteId(request), () => drawRouteLine(request)))
+  handleProtected(IpcChannel.RoutesOpenEditor, (_event, request) => {
+    const details = openRouteEditor(parseRouteId(request))
+    prefetchRouteRoads(details)
+    return details
+  })
+  handleProtected(IpcChannel.RoutesDrawLine, (_event, request) => {
+    const details = recordRouteEdit(parseRouteId(request), () => drawRouteLine(request))
+    prefetchRouteRoads(details, false)
+    return details
+  })
   handleProtected(IpcChannel.RoutesManage, (_event, request) =>
     manageRoute(parseRouteId(request), request as Record<string, unknown>))
   handleProtected(IpcChannel.RoutesVariant, (_event, request) => {

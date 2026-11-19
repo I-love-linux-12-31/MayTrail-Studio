@@ -47,7 +47,7 @@ export function OsmDownloadPanel() {
   }
   return <section className="settings-section" data-section="osm">
     <h2 className="settings-section__title">Данные OpenStreetMap</h2>
-    <p className="settings-section__description">Дороги и тропы района для привязки без интернета. © Участники OpenStreetMap.</p>
+    <p className="settings-section__description">При открытии маршрута в этом районе дороги и тропы загружаются в фоне для привязки без интернета. © Участники OpenStreetMap.</p>
     {status && <div className="settings-section__rows">
       <div className="setting-row"><div><strong>Район загрузки</strong><div>{boundsText(status.district)}</div></div>
         <Button disabled={status.running || busy} onClick={() => setForm(form ? null : keys.map(key => String(status.district[key])))}>{form ? 'Отмена' : 'Изменить…'}</Button>

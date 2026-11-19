@@ -100,28 +100,39 @@ export async function searchSegmentRoads(id: number, signal: AbortSignal,
   const segment = getSnapSegment(id)
   const tolerance = getSettings().snapToleranceM
   const district = getLoadedDistrict()
+  const districtChanged = () => JSON.stringify(district) !== JSON.stringify(getLoadedDistrict())
   const cells = segmentCells(segment.geometry.coordinates, tolerance, district)
   const pending = pendingAreas(cells)
   for (const [completed, { keys, bounds: cell }] of pending.entries()) {
     signal.throwIfAborted()
+    if (districtChanged()) break
     progress({ completed, total: pending.length })
     const bounds = [cell.minLat, cell.minLng, cell.maxLat, cell.maxLng].join(',')
-    const started = performance.now()
-    const ways = await fetchWays(bounds, signal).catch(async reason => {
-      if (signal.aborted || !(reason instanceof OverpassUnavailable) || !reason.retryableGateway || performance.now() - started >= 4000) throw reason
-      progress({ completed, total: pending.length, retrying: true })
-      await pause(signal, 1500)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const started = performance.now()
+      let ways
+      try {
+        ways = await fetchWays(bounds, signal)
+      } catch (reason) {
+        signal.throwIfAborted()
+        if (districtChanged()) break
+        if (attempt > 0 || !(reason instanceof OverpassUnavailable) || !reason.retryableGateway || performance.now() - started >= 4000) throw reason
+        progress({ completed, total: pending.length, retrying: true })
+        await pause(signal, 1500)
+        signal.throwIfAborted()
+        if (districtChanged()) break
+        continue
+      }
       signal.throwIfAborted()
-      return fetchWays(bounds, signal)
-    })
-    signal.throwIfAborted()
-    saveEditorCells(keys, ways)
+      if (!contains(getLoadedDistrict(), cell)) saveEditorCells(keys, ways)
+      break
+    }
   }
   signal.throwIfAborted()
   if (JSON.stringify(segment.geometry) !== JSON.stringify(getSnapSegment(id).geometry) || tolerance !== getSettings().snapToleranceM) {
     throw new Error('Участок или допуск изменился. Повторите поиск.')
   }
-  if (pending.length && JSON.stringify(district) !== JSON.stringify(getLoadedDistrict())) {
+  if (pending.length && districtChanged()) {
     return searchSegmentRoads(id, signal, progress, fetchWays, pause)
   }
   return findSnap(id)

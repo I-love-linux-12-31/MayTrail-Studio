@@ -7,6 +7,8 @@ export interface District {
   maxLng: number
 }
 
+export const DEFAULT_MAP_DISTRICT: District = { minLat: 56.37, minLng: 60.14, maxLat: 57.06, maxLng: 61.12 }
+
 export interface OsmDownloadStatus {
   running: boolean
   requestingDistrict: boolean
