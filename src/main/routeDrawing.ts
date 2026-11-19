@@ -1,5 +1,5 @@
 import type { RouteDetails } from '@shared/ipc'
-import type { Position } from '@shared/model'
+import { isPosition } from '@shared/model'
 import { openDatabase } from './database'
 import {
   createNode,
@@ -27,11 +27,6 @@ export function createEmptyRoute(request: unknown): number {
   }
   if (typeof doNotSnap !== 'boolean') throw new Error('Не задан режим привязки')
   return createRoute({ name: request.name.trim(), year, doNotSnap }).id
-}
-
-function isPosition(point: unknown): point is Position {
-  return Array.isArray(point) && point.length === 2 &&
-    point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90
 }
 
 /** Завершение рисования создаёт вариант целиком. До этого вся линия живёт на карте. */

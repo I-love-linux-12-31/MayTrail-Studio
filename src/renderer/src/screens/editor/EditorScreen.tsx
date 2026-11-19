@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LineString as LineGeometry, TileLayer } from '@shared/model'
-import type { RouteDetails, RouteSummary } from '@shared/ipc'
+import type { EditorDetails, RouteSummary, SegmentEdit } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
-import { RouteLayers, TrackOverlay, type VariantLayer } from '../../components/MapLayers'
+import { RouteLayers, TrackOverlay, type LineHit, type VariantLayer } from '../../components/MapLayers'
 import { MapView } from '../../components/MapView'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
@@ -22,6 +22,7 @@ import { useOnline } from '../../lib/useOnline'
 import { useRouteExport } from '../routes/useRouteExport'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
+import { VertexHandles } from './VertexHandles'
 import { LineDrawing } from './LineDrawing'
 import { EditorSidebar } from './EditorSidebar'
 import { ExportDialog } from './ExportDialog'
@@ -34,8 +35,7 @@ import { SURFACES } from '@shared/model'
 
 // Редактор маршрута (ФТ-01–ФТ-08; макеты E1–E11, X1). Каркас: карта с
 // вариантами и узлами, панели вариантов, участков, статистики и слоёв
-// работают на данных из базы; правка геометрии, привязка и утверждение — по
-// мере реализации ФТ-02–ФТ-06 (кнопки сообщают, что функция появится позже).
+// работают на данных из базы. Правки линии и действия истории сохраняются при завершении.
 
 const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
 
@@ -51,7 +51,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const basemap = useBasemap()
   const menu = useMenu()
 
-  const [details, setDetails] = useState<RouteDetails | null>(null)
+  const [details, setDetails] = useState<EditorDetails | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [archive, setArchive] = useState<RouteSummary[]>([])
   const [activeVariantId, setActiveVariantId] = useState<number | null>(null)
@@ -62,6 +62,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
   const [savingLine, setSavingLine] = useState(false)
+  const editing = useRef(false)
+  const [editPending, setEditPending] = useState(false)
   const [brightness, setBrightness] = useState(1)
   const [showHiddenDashed, setShowHiddenDashed] = useState(true)
   const [archiveTrack, setArchiveTrack] = useState<{ id: number; geometry: LineGeometry | null } | null>(null)
@@ -70,7 +72,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   useEffect(() => {
     let cancelled = false
     window.maytrail
-      .getRouteDetails(routeId)
+      .openRouteEditor(routeId)
       .then(loaded => {
         if (cancelled) return
         setDetails(loaded)
@@ -106,6 +108,45 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const active = activeLayer?.stats ?? null
   const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
   const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
+
+  function variantForSegment(segmentId: number, hitVariant: number | null): number | null {
+    return active?.variant.segmentIds.includes(segmentId) ? active.variant.id : hitVariant
+  }
+
+  function writable(segmentId: number): boolean {
+    return !!details && !details.route.isArchive &&
+      !details.variants.some(v => v.segmentIds.includes(segmentId) && v.status !== 'draft')
+  }
+
+  async function applyEdit(operation: () => Promise<EditorDetails>): Promise<void> {
+    if (editing.current || savingLine) return
+    editing.current = true
+    setEditPending(true)
+    try {
+      const saved = await operation()
+      setDetails(saved)
+      setActiveVariantId(current => saved.variants.some(v => v.id === current) ? current : saved.variants[0]?.id ?? null)
+      setSelectedSegmentId(current => saved.segments.some(seg => seg.id === current) ? current : null)
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+    } finally {
+      editing.current = false
+      setEditPending(false)
+    }
+  }
+
+  function edit(segmentId: number, variantId: number | null, action: SegmentEdit): void {
+    const segment = details?.segments.find(item => item.id === segmentId)
+    if (!segment) return
+    void applyEdit(() => window.maytrail.editSegment({
+      ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates
+    }))
+  }
+
+  function replay(direction: 'undo' | 'redo'): void {
+    const id = details?.history[direction]
+    if (id != null) void applyEdit(() => window.maytrail.replayRouteEdit(routeId, direction, id))
+  }
 
   // Архивный трек поверх (макет E9): геометрия по запросу.
   const selectArchiveTrack = useCallback(
@@ -225,13 +266,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     ]
   }
 
-  function segmentMenu(segmentId: number): MenuEntry[] {
-    const segment = active?.segments.find(item => item.segment.id === segmentId)
+  function segmentMenu(segmentId: number, variantId: number | null, hit?: LineHit): MenuEntry[] {
+    const variant = variantLayers.find(layer => layer.stats.variant.id === variantId)?.stats
+    const segment = variant?.segments.find(item => item.segment.id === segmentId)
+    const canDelete = !details?.route.isArchive && (variantId === null || details?.variants.find(v => v.id === variantId)?.status === 'draft')
     const title = segment !== undefined ? `Участок ${segment.fromLabel} → ${segment.toLabel}` : 'Участок'
     const stub = (feature: string) => () => toasts.notImplemented(feature)
     return [
       { kind: 'title', label: title },
-      { label: 'Вставить точку здесь', icon: 'circleDot', shortcut: 'I', onSelect: stub('Вставить точку') },
+      { label: 'Вставить точку здесь', icon: 'circleDot', disabled: !writable(segmentId), onSelect: () => {
+        if (hit) edit(segmentId, variantId, { kind: 'insert', ...hit })
+        else chooseTool('point')
+      } },
       { label: 'Создать узел здесь', icon: 'gitFork', shortcut: 'N', onSelect: stub('Создать узел') },
       { label: 'Разделить участок', icon: 'scissors', shortcut: 'S', onSelect: stub('Разделить участок') },
       { kind: 'separator' },
@@ -266,7 +312,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         }
       },
       { kind: 'separator' },
-      { label: 'Удалить участок', icon: 'trash', shortcut: 'Del', danger: true, onSelect: stub('Удалить участок') }
+      { label: 'Удалить участок', icon: 'trash', danger: true, disabled: !canDelete, onSelect: () => edit(segmentId, variantId, { kind: 'deleteSegment' }) }
     ]
   }
 
@@ -296,7 +342,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }
 
-  const finishLine = useCallback((saved: RouteDetails) => {
+  const finishLine = useCallback((saved: EditorDetails) => {
     setDetails(saved)
     setActiveVariantId(saved.variants[saved.variants.length - 1].id)
     setSelectedSegmentId(null)
@@ -305,21 +351,21 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   }, [toasts])
 
   function chooseTool(next: ToolId): void {
-    if (savingLine || dialog !== null) return
-    if (next === 'line') {
+    if (savingLine || editing.current || dialog !== null) return
+    if (next === 'line' || next === 'point') {
       if (!details) return
       if (details.route.isArchive) {
-        toasts.show({ text: 'Для рисования откройте рабочий маршрут' })
+        toasts.show({ text: 'Для правки откройте рабочий маршрут' })
         return
       }
-      setRightPanel(null)
+      if (next === 'line' || rightPanel?.kind === 'stats') setRightPanel(null)
       setLayersOpen(false)
     }
     setTool(next)
   }
 
   function onMapClick(): void {
-    if (tool === 'line') return
+    if (tool === 'line' || tool === 'point') return
     if (tool !== 'select') {
       toasts.notImplemented(TOOLS[tool].label)
       return
@@ -376,11 +422,25 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             selectedSegmentId={rightPanel?.kind === 'segment' ? selectedSegmentId : null}
             showHiddenDashed={showHiddenDashed}
             theme={basemap.theme}
-            onSegmentClick={selectSegment}
-            onSegmentContextMenu={(segmentId, variantId, x, y) => {
-              selectSegment(segmentId, variantId)
-              menu.openAt(x, y, segmentMenu(segmentId))
+            onSegmentClick={(id, variantId, hit) => {
+              selectSegment(id, variantId)
+              if (tool === 'point') edit(id, variantForSegment(id, variantId), { kind: 'insert', ...hit })
             }}
+            onSegmentContextMenu={(segmentId, variantId, x, y, hit) => {
+              selectSegment(segmentId, variantId)
+              menu.openAt(x, y, segmentMenu(segmentId, variantForSegment(segmentId, variantId), hit))
+            }}
+          />
+        )}
+        {selectedSegment && writable(selectedSegment.segment.id) && rightPanel?.kind === 'segment' &&
+          (tool === 'select' || tool === 'point') && activeVariantId !== null && !hidden.has(activeVariantId) && (
+          <VertexHandles
+            points={selectedSegment.segment.geometry.coordinates}
+            onEdit={action => edit(selectedSegment.segment.id, activeVariantId, action)}
+            onMenu={(index, x, y) => menu.openAt(x, y, [{
+              label: 'Удалить точку', icon: 'trash', danger: true,
+              onSelect: () => edit(selectedSegment.segment.id, activeVariantId, { kind: 'remove', index })
+            }])}
           />
         )}
         {archiveTrack !== null && (
@@ -407,7 +467,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           onToggleVariant={toggleHidden}
           onVariantMenu={(variantId, x, y) => menu.openAt(x, y, variantMenu(variantId))}
           onSelectSegment={segmentId => selectSegment(segmentId, activeVariantId)}
-          onSegmentMenu={(segmentId, x, y) => menu.openAt(x, y, segmentMenu(segmentId))}
+          onSegmentMenu={(segmentId, x, y) => {
+            selectSegment(segmentId, activeVariantId)
+            menu.openAt(x, y, segmentMenu(segmentId, activeVariantId))
+          }}
           onOpenStats={() => setRightPanel({ kind: 'stats', tab: 'variant' })}
         />
 
@@ -416,10 +479,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             tools={EDITOR_TOOLS}
             active={tool}
             onSelect={chooseTool}
-            onUndo={() => toasts.notImplemented('Отмена действия')}
-            onRedo={() => toasts.notImplemented('Повтор действия')}
-            canUndo={false}
-            canRedo={false}
+            onUndo={() => replay('undo')}
+            onRedo={() => replay('redo')}
+            canUndo={details?.history.undo != null && !editPending && tool !== 'line' && !dialog && !menu.menu}
+            canRedo={details?.history.redo != null && !editPending && tool !== 'line' && !dialog && !menu.menu}
           />
           {!online && (
             <div className="offline-banner floating">

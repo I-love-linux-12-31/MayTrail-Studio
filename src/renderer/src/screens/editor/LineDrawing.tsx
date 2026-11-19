@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
-import type { RouteDetails } from '@shared/ipc'
+import type { EditorDetails } from '@shared/ipc'
 import { useMap } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
 import { describeError, formatDuration, formatKm } from '../../lib/format'
@@ -10,7 +10,7 @@ interface LineDrawingProps {
   existingVariantCount: number
   speed: number
   onSaving: (saving: boolean) => void
-  onSaved: (details: RouteDetails) => void
+  onSaved: (details: EditorDetails) => void
 }
 
 /** Черновые точки принадлежат инструменту, поэтому смена подложки их сохраняет, а Esc удаляет. */

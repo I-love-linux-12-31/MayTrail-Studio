@@ -24,6 +24,9 @@ export const IpcChannel = {
   AuthChangePassword: 'auth:change-password',
   GpxPickFiles: 'gpx:pick-files',
   GpxImportFiles: 'gpx:import-files',
+  RoutesOpenEditor: 'routes:open-editor',
+  RoutesEditSegment: 'routes:edit-segment',
+  RoutesHistory: 'routes:history',
   RoutesCreate: 'routes:create',
   RoutesDrawLine: 'routes:draw-line',
   RoutesList: 'routes:list',
@@ -146,6 +149,22 @@ export interface RouteDetails {
   variants: VariantDetails[]
 }
 
+export interface EditorDetails extends RouteDetails {
+  history: { undo: number | null; redo: number | null }
+}
+
+export type SegmentEdit =
+  | { kind: 'insert' | 'move'; index: number; point: Position }
+  | { kind: 'remove'; index: number }
+  | { kind: 'deleteSegment' }
+
+export type SegmentEditRequest = SegmentEdit & {
+  routeId: number
+  variantId: number | null
+  segmentId: number
+  expected: Position[]
+}
+
 /** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
 export interface RouteTrack {
   routeId: number
@@ -231,7 +250,10 @@ export interface MayTrailApi {
   /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
   importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
   createEmptyRoute(request: NewRouteRequest): Promise<number>
-  drawRouteLine(request: DrawLineRequest): Promise<RouteDetails>
+  drawRouteLine(request: DrawLineRequest): Promise<EditorDetails>
+  openRouteEditor(routeId: number): Promise<EditorDetails>
+  editSegment(request: SegmentEditRequest): Promise<EditorDetails>
+  replayRouteEdit(routeId: number, direction: 'undo' | 'redo', id: number): Promise<EditorDetails>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
   listRoutes(): Promise<Route[]>
   /** Сводка всех маршрутов (варианты, длины) — для списка и архива по годам. */

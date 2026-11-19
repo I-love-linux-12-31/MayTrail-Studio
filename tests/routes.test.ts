@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
+import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
+import { editRouteSegment } from '../src/main/segmentEditing'
 import { getRouteDetails } from '../src/main/routeOverview'
 import { closeDatabase, openDatabase } from '../src/main/database'
 import {
@@ -145,7 +147,76 @@ function testFirstLine(): void {
   assert.deepEqual([segment.startNodeId, segment.endNodeId], saved.nodes.map(node => node.id))
 }
 
+function testGeometryHistory(): void {
+  const routeId = createEmptyRoute({ name: 'История', year: 2027, doNotSnap: false })
+  openRouteEditor(routeId)
+  const points: Position[] = [[60, 57], [60.1, 57.1], [60.2, 57]]
+  const drawn = recordRouteEdit(routeId, () => drawRouteLine({ routeId, points, existingVariantCount: 0 }))
+  const empty = replayRouteEdit(routeId, 'undo', drawn.history.undo)
+  assert.deepEqual([empty.nodes, empty.segments, empty.variants], [[], [], []])
+  let current = replayRouteEdit(routeId, 'redo', empty.history.redo)
+  assert.deepEqual(current.segments, drawn.segments)
+  const id = drawn.segments[0].id
+  const variantId = drawn.variants[0].id
+  function move(lat: number) {
+    return editRouteSegment(routeId, {
+      kind: 'move', segmentId: id, variantId, index: 1, point: [60.1, lat],
+      expected: current.segments[0].geometry.coordinates
+    })
+  }
+  const baselineNodes = current.nodes
+  for (let i = 1; i <= 22; i++) current = move(57 + i / 100)
+  assert.deepEqual(current.nodes, baselineNodes)
+  assert.notEqual(current.segments[0].lengthM, drawn.segments[0].lengthM)
+  for (let i = 22; i > 2; i--) {
+    current = replayRouteEdit(routeId, 'undo', current.history.undo)
+    assert.deepEqual(current.segments[0].geometry.coordinates[1], [60.1, 57 + (i - 1) / 100])
+  }
+  assert.equal(current.history.undo, null)
+  const redo = current.history.redo
+  current = move(57.5)
+  assert.equal(current.history.redo, null)
+  assert.throws(() => replayRouteEdit(routeId, 'redo', redo))
+  assert.throws(() => editRouteSegment(routeId, {
+    kind: 'remove', index: 0, segmentId: id, variantId, expected: current.segments[0].geometry.coordinates
+  }))
+  const removed = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: id, variantId, expected: current.segments[0].geometry.coordinates
+  })
+  assert.deepEqual([removed.segments, removed.nodes, removed.variants[0].segmentIds], [[], [], []])
+  const db = openDatabase()
+  db.exec("CREATE TEMP TRIGGER fail_restore BEFORE INSERT ON segment BEGIN SELECT RAISE(ABORT, 'test undo'); END")
+  assert.throws(() => replayRouteEdit(routeId, 'undo', removed.history.undo), /test undo/)
+  assert.deepEqual(getRouteDetails(routeId).nodes, [])
+  db.exec('DROP TRIGGER fail_restore')
+  const restored = replayRouteEdit(routeId, 'undo', removed.history.undo)
+  assert.deepEqual(restored.segments, current.segments)
+  assert.deepEqual(restored.nodes, baselineNodes)
+  assert.deepEqual(restored.variants, current.variants)
+  assert.deepEqual(findSegmentsInBounds({ minLng: 60.099, maxLng: 60.101, minLat: 57.499, maxLat: 57.501 }).map(s => s.id), [id])
+  closeDatabase()
+  assert.deepEqual(getRouteDetails(routeId).segments, current.segments)
+}
+
+function testDeleteSharedSegment(): void {
+  const { shared, north, south, northVariant, southVariant } = createSharedRoute()
+  const routeId = shared.routeId
+  const before = openRouteEditor(routeId)
+  const saved = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: shared.id, variantId: northVariant.id, expected: shared.geometry.coordinates
+  })
+  assert.deepEqual(saved.variants.find(v => v.id === northVariant.id)?.segmentIds, [north.id])
+  assert.deepEqual(saved.variants.find(v => v.id === southVariant.id)?.segmentIds, [shared.id, south.id])
+  assert.deepEqual(saved.nodes, before.nodes)
+  assert.deepEqual(saved.segments, before.segments)
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', saved.history.undo).variants, before.variants)
+}
+
 try {
+  withTestDatabase(testGeometryHistory)
+  console.log('OK: 20 шагов истории, повтор, откат ошибки и восстановление пространственного индекса')
+  withTestDatabase(testDeleteSharedSegment)
+  console.log('OK: удаление общего участка из варианта сохраняет его в соседнем варианте')
   withTestDatabase(testFirstLine)
   console.log('OK: первая линия записывается целиком и сохраняется после открытия базы')
   withTestDatabase(testSharedSegment)

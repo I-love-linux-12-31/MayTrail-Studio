@@ -36,6 +36,11 @@ export type TileProjection = 'EPSG:3857' | 'EPSG:3395'
 // (стандарт GeoJSON — совпадает с Leaflet GeoJSON и Turf.js).
 export type Position = [lng: number, lat: number]
 
+export function isPosition(point: unknown): point is Position {
+  return Array.isArray(point) && point.length === 2 &&
+    point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90
+}
+
 export interface LineString {
   type: 'LineString'
   coordinates: Position[]

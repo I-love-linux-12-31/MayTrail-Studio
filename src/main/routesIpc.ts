@@ -14,6 +14,8 @@ import { handleProtected } from './auth/guard'
 import { buildGpx } from './gpx/exportGpx'
 import { buildKml } from './kml/exportKml'
 import { createKmz } from './kml/kmz'
+import { openRouteEditor, recordRouteEdit, replayRouteEdit } from './routeHistory'
+import { editRouteSegment } from './segmentEditing'
 import { createEmptyRoute, drawRouteLine } from './routeDrawing'
 import { getRouteDetails, getRouteSummaries } from './routeOverview'
 
@@ -31,7 +33,18 @@ interface RouteGeometry {
 
 export function registerRoutesIpc(): void {
   handleProtected(IpcChannel.RoutesCreate, (_event, request) => createEmptyRoute(request))
-  handleProtected(IpcChannel.RoutesDrawLine, (_event, request) => drawRouteLine(request))
+  handleProtected(IpcChannel.RoutesOpenEditor, (_event, request) => openRouteEditor(parseRouteId(request)))
+  handleProtected(IpcChannel.RoutesDrawLine, (_event, request) =>
+    recordRouteEdit(parseRouteId(request), () => drawRouteLine(request)))
+  handleProtected(IpcChannel.RoutesEditSegment, (_event, request) => {
+    const routeId = parseRouteId(request)
+    return editRouteSegment(routeId, request as Record<string, unknown>)
+  })
+  handleProtected(IpcChannel.RoutesHistory, (_event, request) => {
+    const routeId = parseRouteId(request)
+    const { direction, id } = request as Record<string, unknown>
+    return replayRouteEdit(routeId, direction, id)
+  })
 
   handleProtected(IpcChannel.RoutesList, (): Route[] => listRoutes(true))
 

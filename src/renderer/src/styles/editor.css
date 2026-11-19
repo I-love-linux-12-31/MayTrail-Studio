@@ -1033,3 +1033,12 @@
 .map-view__canvas--drawing.leaflet-grab {
   cursor: crosshair;
 }
+
+.vertex-handle {
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: grab;
+}
+
+.vertex-handle:active { cursor: grabbing; }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
 import type { RouteDetails } from '@shared/ipc'
-import type { LineString, SegmentState } from '@shared/model'
+import type { LineString, Position, SegmentState } from '@shared/model'
 import { resolveCssColor, type VariantStats } from '../lib/routeStats'
 import { useMap } from './MapView'
 
@@ -15,6 +15,29 @@ export interface VariantLayer {
   hidden: boolean
 }
 
+export interface LineHit {
+  index: number
+  point: Position
+}
+
+function locateEdge(map: L.Map, vertices: L.LatLng[], event: L.LeafletMouseEvent): LineHit {
+  const target = event.layerPoint
+  let nearest = Infinity
+  let index = 1
+  let previous = map.latLngToLayerPoint(vertices[0])
+  for (let i = 1; i < vertices.length; i++) {
+    const next = map.latLngToLayerPoint(vertices[i])
+    const distance = L.LineUtil.pointToSegmentDistance(target, previous, next)
+    if (distance < nearest) {
+      nearest = distance
+      index = i
+    }
+    previous = next
+  }
+  const point = event.latlng.wrap()
+  return { index, point: [point.lng, point.lat] }
+}
+
 interface RouteLayersProps {
   interactive?: boolean
   details: RouteDetails
@@ -25,8 +48,8 @@ interface RouteLayersProps {
   showHiddenDashed: boolean
   /** Меняется при смене темы — цвета линий берутся из CSS-переменных. */
   theme: string
-  onSegmentClick: (segmentId: number, variantId: number | null) => void
-  onSegmentContextMenu: (segmentId: number, variantId: number | null, x: number, y: number) => void
+  onSegmentClick: (segmentId: number, variantId: number | null, hit: LineHit) => void
+  onSegmentContextMenu: (segmentId: number, variantId: number | null, x: number, y: number, hit: LineHit) => void
 }
 
 /** Состояние участка различается не только цветом (ТЗ 6.3): пунктир и значок. */
@@ -76,11 +99,11 @@ export function RouteLayers({
       const hit = L.polyline(latlngs, { color, weight: 14, opacity: 0, interactive: true })
       hit.on('click', event => {
         L.DomEvent.stopPropagation(event)
-        handlersRef.current.onSegmentClick(segment.id, variantId)
+        handlersRef.current.onSegmentClick(segment.id, variantId, locateEdge(map!, latlngs, event))
       })
       hit.on('contextmenu', event => {
         L.DomEvent.preventDefault(event.originalEvent)
-        handlersRef.current.onSegmentContextMenu(segment.id, variantId, event.originalEvent.clientX, event.originalEvent.clientY)
+        handlersRef.current.onSegmentContextMenu(segment.id, variantId, event.originalEvent.clientX, event.originalEvent.clientY, locateEdge(map!, latlngs, event))
       })
       hit.addTo(group)
     }

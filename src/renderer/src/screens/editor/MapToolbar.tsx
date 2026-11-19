@@ -40,7 +40,16 @@ export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, c
   // Горячие клавиши инструментов — когда фокус не в поле ввода.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+      if (event.altKey || isTyping(event.target) || document.querySelector('[aria-modal="true"], [role="menu"]')) return
+      if (event.ctrlKey || event.metaKey) {
+        const undo = event.code === 'KeyZ' && !event.shiftKey
+        const redo = event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey)
+        if ((undo && canUndo) || (redo && canRedo)) {
+          event.preventDefault()
+          if (!event.repeat) (undo ? onUndo : onRedo)()
+        }
+        return
+      }
       const tool = tools.find(id => TOOLS[id].key === event.key.toUpperCase() || TOOLS[id].key === codeLetter(event.code))
       if (tool !== undefined) {
         event.preventDefault()
@@ -51,7 +60,7 @@ export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, c
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tools, active, onSelect])
+  }, [tools, active, onSelect, canUndo, canRedo, onUndo, onRedo])
 
   return (
     <div className="map-toolbar" role="toolbar" aria-label="Инструменты">
