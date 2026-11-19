@@ -1,7 +1,7 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { District, OsmDownloadStatus, SnapCandidate } from './osm'
+import type { District, OsmDownloadStatus, SnapCandidate, SnapProgress } from './osm'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
@@ -24,6 +24,8 @@ export const IpcChannel = {
   OsmStop: 'osm:stop',
   OsmLines: 'osm:lines',
   OsmSearch: 'osm:search',
+  OsmSearchProgress: 'osm:search-progress',
+  OsmSearchCancel: 'osm:search-cancel',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
   AuthLogin: 'auth:login',
@@ -280,7 +282,8 @@ export interface MayTrailApi {
   osmStatus(): Promise<OsmDownloadStatus>
   downloadOsm(district: District): Promise<OsmDownloadStatus>
   stopOsm(): Promise<OsmDownloadStatus>
-  findSnap(segmentId: number): Promise<SnapCandidate[]>
+  findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void): Promise<SnapCandidate[]>
+  cancelSnap(requestId: string): Promise<void>
 
   getAppInfo(): Promise<AppInfo>
   /** Задан ли пароль и выполнен ли вход (ФТ-12). */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { SnapCandidate } from '@shared/osm'
+import { useSnapSearch } from './useSnapSearch'
 import { nodeConnections } from '@shared/variantPath'
 import type { LineString as LineGeometry, Position, TileLayer } from '@shared/model'
 import type { EditorDetails, RouteSummary, SegmentEdit } from '@shared/ipc'
@@ -72,8 +72,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [colors, setColors] = useState<ReadonlyMap<number, LineColorId>>(new Map())
   const [selectedSegmentId, setSelectedSegmentId] = useState<number | null>(null)
   const [rightPanel, setRightPanel] = useState<RightPanel>(null)
-  const [snap, setSnap] = useState<{ segmentId: number; choices: SnapCandidate[]; selected: number | null } | null>(null)
-  const searchId = useRef(0)
+  const { snap, clearSnap, searchSnap, chooseSnap } = useSnapSearch(routeId)
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
   const [branchStart, setBranchStart] = useState<BranchStart | null>(null)
@@ -136,24 +135,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }, [details, active])
 
-  function clearSnap() {
-    searchId.current++
-    setSnap(null)
-  }
-
-  const searchSnap = useCallback(async (segmentId: number) => {
-    clearSnap()
-    const request = searchId.current
-    try {
-      const choices = await window.maytrail.findSnap(segmentId)
-      if (request !== searchId.current) return
-      setSnap({ segmentId, choices, selected: choices.length === 1 ? 0 : null })
-    } catch (e) {
-      if (request === searchId.current) toasts.show({ text: describeError(e) })
-    }
-  }, [toasts])
-
-  const preview = rightPanel?.kind === 'segment' && snap && snap.segmentId === selectedSegmentId && snap.selected !== null
+  const preview = rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
     ? snap.choices[snap.selected] : null
 
   function acceptChanges(saved: EditorDetails): void {
@@ -231,12 +213,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         const inActive = active?.segments.some(segment => segment.segment.id === segmentId) ?? false
         if (!inActive) setActiveVariantId(variantId)
       }
-      searchId.current++
-      setSnap(null)
+      clearSnap()
       setSelectedSegmentId(segmentId)
       setRightPanel({ kind: 'segment' })
     },
-    [activeVariantId, active]
+    [activeVariantId, active, clearSnap]
   )
 
   // Esc закрывает панель справа, если не занят инструмент, меню или окно.
@@ -245,13 +226,14 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       if (event.key !== 'Escape' || tool !== 'select' || menu.menu !== null || dialog !== null) return
       if (layersOpen) setLayersOpen(false)
       else if (rightPanel !== null) {
+        clearSnap()
         setRightPanel(null)
         setSelectedSegmentId(null)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tool, menu.menu, dialog, layersOpen, rightPanel])
+  }, [tool, menu.menu, dialog, layersOpen, rightPanel, clearSnap])
 
   function variantMenu(variantId: number): MenuEntry[] {
     const index = variantLayers.findIndex(layer => layer.stats.variant.id === variantId)
@@ -722,9 +704,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 segment={selectedSegment}
                 canEditGeometry={writable(selectedSegment.segment.id) && !editPending}
                 routeDoNotSnap={details!.route.doNotSnap}
-                choices={snap?.segmentId === selectedSegment.segment.id ? snap.choices : null}
+                choices={snap?.phase === 'ready' && snap.segmentId === selectedSegment.segment.id ? snap.choices : null}
+                loading={snap?.phase === 'loading' && snap.segmentId === selectedSegment.segment.id ? snap.progress ?? {} : null}
+                error={snap?.phase === 'error' && snap.segmentId === selectedSegment.segment.id ? snap.message : null}
                 preview={preview}
-                onChoose={index => setSnap(value => value && { ...value, selected: index })}
+                onChoose={chooseSnap}
                 onSearch={() => void searchSnap(selectedSegment.segment.id)}
                 onCancel={clearSnap}
                 onApply={() => { if (preview) edit(selectedSegment.segment.id, active.variant.id, { kind: 'applySnap', candidate: preview }) }}
@@ -734,6 +718,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 variantLetter={active.letter}
                 snapToleranceM={settings?.snapToleranceM ?? 25}
                 onClose={() => {
+                  clearSnap()
                   setRightPanel(null)
                   setSelectedSegmentId(null)
                 }}

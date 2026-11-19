@@ -8,7 +8,18 @@ const api: MayTrailApi = {
   osmStatus: () => ipcRenderer.invoke(IpcChannel.OsmStatus),
   downloadOsm: district => ipcRenderer.invoke(IpcChannel.OsmDownload, district),
   stopOsm: () => ipcRenderer.invoke(IpcChannel.OsmStop),
-  findSnap: id => ipcRenderer.invoke(IpcChannel.OsmSearch, id),
+  async findSnap(id, requestId, progress) {
+    const listener = (_event: Electron.IpcRendererEvent, token: string, value: import('@shared/osm').SnapProgress) => {
+      if (token === requestId) progress?.(value)
+    }
+    if (progress) ipcRenderer.on(IpcChannel.OsmSearchProgress, listener)
+    try {
+      return await ipcRenderer.invoke(IpcChannel.OsmSearch, id, requestId)
+    } finally {
+      ipcRenderer.removeListener(IpcChannel.OsmSearchProgress, listener)
+    }
+  },
+  cancelSnap: token => ipcRenderer.invoke(IpcChannel.OsmSearchCancel, token),
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),

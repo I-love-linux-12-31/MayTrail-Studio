@@ -19,6 +19,12 @@ export interface OsmDownloadStatus {
   district: District
 }
 
+export interface SnapProgress {
+  retrying?: boolean
+  completed: number
+  total: number
+}
+
 export interface SnapCandidate {
   osmId: string
   name: string

@@ -3,7 +3,8 @@ import { handleProtected } from '../auth/guard'
 import { osmStatus, startOsmDownload, stopOsmDownload } from './download'
 import { listOsmWaysInBounds } from '../repository'
 import type { District } from '@shared/osm'
-import { findSnap } from './snapping'
+import { searchSegmentRoads } from './segmentRoads'
+import { assertUnlocked } from '../auth/session'
 export { stopOsmDownload } from './download'
 
 export function registerOsmIpc(): void {
@@ -16,8 +17,29 @@ export function registerOsmIpc(): void {
     if (![b.minLng,b.maxLng,b.minLat,b.maxLat].every(Number.isFinite)) throw new Error('Некорректные границы карты')
     return listOsmWaysInBounds(b).map(way => way.geometry)
   })
-  handleProtected(IpcChannel.OsmSearch, (_event, id) => {
+  const searches = new Map<number, { token: unknown; controller: AbortController }>()
+  handleProtected(IpcChannel.OsmSearchCancel, ({ sender }, token) => {
+    const search = searches.get(sender.id)
+    if (search && search.token === token) search.controller.abort()
+  })
+  handleProtected(IpcChannel.OsmSearch, async ({ sender }, id, token) => {
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('Не выбран участок')
-    return findSnap(id)
+    const senderId = sender.id
+    searches.get(senderId)?.controller.abort()
+    const controller = new AbortController()
+    const stop = () => controller.abort()
+    searches.set(senderId, { controller, token })
+    sender.once('destroyed', stop)
+    try {
+      const choices = await searchSegmentRoads(id, controller.signal, status => {
+        assertUnlocked()
+        if (token) sender.send(IpcChannel.OsmSearchProgress, token, status)
+      })
+      assertUnlocked()
+      return choices
+    } finally {
+      sender.removeListener('destroyed', stop)
+      if (searches.get(senderId)?.controller === controller) searches.delete(senderId)
+    }
   })
 }

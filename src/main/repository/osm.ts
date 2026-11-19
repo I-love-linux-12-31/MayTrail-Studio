@@ -46,23 +46,47 @@ export function getOsmMeta(): OsmMeta {
   return { loaded: row.loaded !== 0, updatedAt: row.updated_at }
 }
 
-/** Полная замена данных OSM по району (ФТ-13): очищает таблицу и вставляет заново. */
+export function getLoadedDistrict(): Bbox | null {
+  const value = openDatabase().prepare('SELECT district FROM osm_meta WHERE loaded=1 AND id=1').pluck().get()
+  return typeof value === 'string' ? JSON.parse(value) : null
+}
+
+function storeWays(ways: OsmWayInput[], forEditor: boolean): void {
+  const db = openDatabase()
+  const lookup = db.prepare('SELECT id FROM osm_way WHERE osm_id=?')
+  const insert = db.prepare('INSERT INTO osm_way (geometry,tags,surface,for_editor,osm_id) VALUES (?,?,?,?,?)')
+  const update = db.prepare('UPDATE osm_way SET geometry=?, tags=?, surface=?, for_editor=max(for_editor,?) WHERE id=?')
+  const index = db.prepare('INSERT OR REPLACE INTO osm_way_rtree (id,min_lng,max_lng,min_lat,max_lat) VALUES (?,?,?,?,?)')
+  for (const way of ways) {
+    const data = [stringifyLineString(way.geometry), JSON.stringify(way.tags), way.surface, Number(forEditor)]
+    const stored = lookup.get(way.osmId) as { id: number } | undefined
+    const id = stored ? stored.id : insert.run(...data, way.osmId).lastInsertRowid
+    if (stored) update.run(...data, id)
+    const b = bboxOf(way.geometry)
+    index.run(id, b.minLng, b.maxLng, b.minLat, b.maxLat)
+  }
+}
+
 export function replaceOsmWays(ways: OsmWayInput[]): void {
   const db = openDatabase()
-  const insertWay = db.prepare('INSERT INTO osm_way (osm_id, geometry, tags, surface) VALUES (?, ?, ?, ?)')
-  const insertRtree = db.prepare(
-    'INSERT INTO osm_way_rtree (id, min_lng, max_lng, min_lat, max_lat) VALUES (?, ?, ?, ?, ?)'
-  )
   db.transaction(() => {
-    db.prepare('DELETE FROM osm_way').run()
-    db.prepare('DELETE FROM osm_way_rtree').run()
-    for (const way of ways) {
-      const result = insertWay.run(way.osmId, stringifyLineString(way.geometry), JSON.stringify(way.tags), way.surface)
-      const id = Number(result.lastInsertRowid)
-      const bbox = bboxOf(way.geometry)
-      insertRtree.run(id, bbox.minLng, bbox.maxLng, bbox.minLat, bbox.maxLat)
-    }
+    db.prepare('DELETE FROM osm_way_rtree WHERE id IN (SELECT id FROM osm_way WHERE for_editor=0)').run()
+    db.prepare('DELETE FROM osm_way WHERE for_editor=0').run()
+    storeWays(ways, false)
     db.prepare(`UPDATE osm_meta SET loaded = 1, updated_at = datetime('now') WHERE id = 1`).run()
+  })()
+}
+
+export function hasEditorCell(key: string): boolean {
+  return !!openDatabase().prepare('SELECT 1 FROM osm_editor_cell WHERE cell=?').get(key)
+}
+
+export function saveEditorCells(keys: string[], ways: OsmWayInput[]): void {
+  const db = openDatabase()
+  db.transaction(() => {
+    storeWays(ways, true)
+    const mark = db.prepare('INSERT OR IGNORE INTO osm_editor_cell(cell) VALUES (?)')
+    for (const key of keys) mark.run(key)
   })()
 }
 

@@ -1,6 +1,6 @@
 import type { Position, Segment, Variant } from '@shared/model'
 import type { SnapCandidate } from '@shared/osm'
-import { bboxOf, createSurface, deleteSurface, getOsmMeta, getRoute, getSegment, getSettings, listOsmWaysInBounds,
+import { bboxOf, createSurface, deleteSurface, getRoute, getSegment, getSettings, listOsmWaysInBounds,
   listSurfacesBySegment, polylineLengthM, updateSegment, updateSurface, type OsmWayInput } from '../repository'
 import { splitSegment } from '../routeTopology'
 
@@ -96,12 +96,16 @@ function matchWay(way: OsmWayInput, source: Sample[], coordinates: Position[], t
   return best
 }
 
-export function findSnap(segmentId: number): SnapCandidate[] {
+export function getSnapSegment(segmentId: number): Segment {
   const segment = getSegment(segmentId)
   if (!segment) throw new Error('Участок не найден')
   const route = getRoute(segment.routeId)
   if (!route || route.isArchive || route.doNotSnap || segment.doNotSnap) throw new Error('Для участка привязка отключена')
-  if (!getOsmMeta().loaded) throw new Error('Загрузите дороги в настройках «Данные OpenStreetMap»')
+  return segment
+}
+
+export function findSnap(segmentId: number): SnapCandidate[] {
+  const segment = getSnapSegment(segmentId)
   const tolerance = getSettings().snapToleranceM
   const box = bboxOf(segment.geometry)
   const scale = Math.max(1, METERS_PER_DEGREE * Math.cos((box.minLat + box.maxLat) / 2 * Math.PI / 180))

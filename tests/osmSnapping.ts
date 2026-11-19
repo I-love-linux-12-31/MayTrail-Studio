@@ -4,6 +4,8 @@ import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { getRouteDetails } from '../src/main/routeOverview'
 import { openRouteEditor, replayRouteEdit } from '../src/main/routeHistory'
 import { createOverpassFetcher, OverpassUnavailable, osmStatus, parseWays, startOsmDownload, stopOsmDownload } from '../src/main/osm/download'
+import { createEditorRoadFetcher } from '../src/main/osm/editorRoadFetcher'
+import { searchSegmentRoads, segmentCells } from '../src/main/osm/segmentRoads'
 import { findSnap } from '../src/main/osm/snapping'
 import { editRouteSegment } from '../src/main/segmentEditing'
 import { createSurface, replaceOsmWays, type OsmWayInput } from '../src/main/repository'
@@ -32,6 +34,30 @@ export async function testOsm() {
   assert.equal(hosts.length, 3)
   assert.notEqual(hosts[0], hosts[1])
   assert.equal(hosts[1], hosts[2])
+  const smallBox = '56.8375,60.585,56.8425,60.5925'
+  const geometry = { type: 'MultiLineString', coordinates: [road.geometry.coordinates] }
+  const feature = { properties: { osm_id: 1, tags: road.tags }, geometry }
+  const fromPostpass = createEditorRoadFetcher(async url => {
+    const request = new URL(url)
+    assert.equal(request.hostname, 'postpass.geofabrik.de')
+    assert.match(request.searchParams.get('q')!, /ST_MakeEnvelope\(60.585,56.8375,60.5925,56.8425,4326\)/)
+    return JSON.stringify({ type: 'FeatureCollection', features: [feature] })
+  })
+  assert.deepEqual(await fromPostpass(smallBox, signal), [road])
+  const fallbackHosts: string[] = []
+  const fallback = createEditorRoadFetcher(async url => {
+    const host = new URL(url).hostname
+    fallbackHosts.push(host)
+    if (host === 'postpass.geofabrik.de') return '{"error":"unavailable"}'
+    return '{"elements":[]}'
+  })
+  assert.deepEqual(await fallback(smallBox, signal), [])
+  assert.deepEqual(fallbackHosts, ['postpass.geofabrik.de', 'maps.mail.ru'])
+  const empty = createEditorRoadFetcher(async url => {
+    assert.equal(new URL(url).hostname, 'postpass.geofabrik.de')
+    return '{"type":"FeatureCollection","features":[]}'
+  })
+  assert.deepEqual(await empty(smallBox, signal), [])
   const stop = new AbortController()
   let attempts = 0
   const cancelled = createOverpassFetcher(async () => {
@@ -179,4 +205,48 @@ export async function testOsm() {
   replayRouteEdit(id,'undo',result.history.undo!)
   editRouteSegment(id,{...base,kind:'doNotSnap',value:true})
   assert.throws(()=>findSnap(seg.id),/отключена/)
+  // За пределами района настроек сохраняются и дороги, и успешно проверенные пустые ячейки.
+  const line: Position[] = [[30.005, 59.005], [30.035, 59.005]]
+  const cityRoad = way('500', ...line)
+  const localRoute = createEmptyRoute({ name: 'За пределами района', year: 2027, doNotSnap: false })
+  const drawn = drawRouteLine({ routeId: localRoute, existingVariantCount: 0, points: line })
+  const segmentId = drawn.segments[0].id
+  const callsAlong: string[] = []
+  const stages: number[] = []
+  // Прежняя большая ячейка полностью покрывает мелкую сетку.
+  for (const group of ['1500,2950', '1501,2950']) db.prepare('INSERT INTO osm_editor_cell(cell) VALUES (?)').run(group)
+  await searchSegmentRoads(segmentId, signal, () => assert.fail('Уже загружено'), async () => { throw new Error('Лишний запрос') })
+  db.prepare("DELETE FROM osm_editor_cell WHERE cell IN ('1500,2950','1501,2950')").run()
+  const gatewayFailure = new OverpassUnavailable('HTTP 504 / HTTP 502', true)
+  const failedBounds: string[] = []
+  const retriesShown: boolean[] = []
+  const waiting = new AbortController()
+  await assert.rejects(searchSegmentRoads(segmentId, waiting.signal, () => {}, async () => {
+    throw gatewayFailure
+  }, async () => { waiting.abort() }), /abort/i)
+  await assert.rejects(searchSegmentRoads(segmentId, signal, status => retriesShown.push(!!status.retrying), async box => {
+    failedBounds.push(box)
+    throw gatewayFailure
+  }, async () => {}), /HTTP 504/)
+  assert.equal(failedBounds.length, 2)
+  assert.equal(failedBounds[0], failedBounds[1])
+  assert.deepEqual(retriesShown, [false, true])
+  const attempt = () => searchSegmentRoads(segmentId, signal, p => stages.push(p.completed), async box => {
+    callsAlong.push(box)
+    if (callsAlong.length === 2) throw new Error('Нет сети')
+    return callsAlong.length === 1 ? [cityRoad] : []
+  })
+  await assert.rejects(attempt(), /Нет сети/)
+  assert.equal((await attempt())[0].osmId, cityRoad.osmId)
+  assert.deepEqual(callsAlong, ['59.0025,30.0025,59.0075,30.02', '59.0025,30.02,59.0075,30.0375', '59.0025,30.02,59.0075,30.0375'])
+  assert.deepEqual(stages, [0, 1, 0])
+  assert.deepEqual(osmStatus().loadedDistrict, row)
+  replaceOsmWays([road])
+  const offline = () => { throw new Error('Лишний сетевой запрос') }
+  assert.equal((await searchSegmentRoads(segmentId, signal, offline, offline))[0].osmId, cityRoad.osmId)
+  assert.equal(segmentCells(line, 25, { minLat: 59, maxLat: 60, minLng: 30, maxLng: 31 }).size, 0)
+  const diagonal = segmentCells([[30.005, 59.005], [30.205, 59.205]], 25, null)
+  assert.ok(diagonal.size < 400)
+  assert.ok(!diagonal.has('fine:12002,23680'))
+
 }

@@ -1,6 +1,6 @@
 import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
-import type { SnapCandidate } from '@shared/osm'
+import type { SnapCandidate, SnapProgress } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
 import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
@@ -9,6 +9,8 @@ import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
 interface SegmentPanelProps {
   canEditGeometry: boolean
   routeDoNotSnap: boolean
+  loading: Partial<SnapProgress> | null
+  error: string | null
   choices: SnapCandidate[] | null
   preview: SnapCandidate | null
   onChoose: (index: number) => void
@@ -25,7 +27,7 @@ interface SegmentPanelProps {
   onOpenSnapSettings: () => void
 }
 
-export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings, canEditGeometry, routeDoNotSnap, choices, preview, onChoose, onSearch, onCancel, onApply, onSkip }: SegmentPanelProps) {
+export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings, canEditGeometry, routeDoNotSnap, loading, error, choices, preview, onChoose, onSearch, onCancel, onApply, onSkip }: SegmentPanelProps) {
   const excluded = routeDoNotSnap || segment.segment.doNotSnap
   const { state } = segment.segment
   const fragments = segment.reversed ? [...segment.segment.surfaces].reverse() : segment.segment.surfaces
@@ -93,10 +95,22 @@ export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSu
 
       <div className="snap-box">
         <div className="snap-box__title"><Icon name="magnet" size={15} />
-          {state === 'snapped' ? 'Привязан к тропе' : state === 'snap_outdated' ? 'Привязка устарела' : 'Привязка к тропам'}
+          {loading || error ? 'Поиск тропы' : state === 'snapped' ? 'Привязан к тропе' : state === 'snap_outdated' ? 'Привязка устарела' : 'Привязка к тропам'}
         </div>
         {excluded ? <p>{routeDoNotSnap ? 'Привязка отключена у маршрута.' : 'Привязка отключена у участка.'}</p> : <>
-          {choices === null ? <Button small disabled={!canEditGeometry} onClick={onSearch}>
+          {loading ? <>
+            <span role="status">
+              {loading.retrying ? 'Серверы временно недоступны. Повторяем запрос…'
+                : loading.total ? 'Получаем тропы для участка…' : 'Ищем тропы рядом…'}
+              {!loading.retrying && loading.total !== undefined && loading.total > 1 && ` · ${loading.completed} из ${loading.total}`}
+            </span>
+            <progress className="snap-progress" aria-label="Загрузка троп" max={loading.total} value={loading.completed || undefined} />
+            <Button small onClick={onCancel}>Отмена</Button>
+          </> : error ? <>
+            <p role="alert" className="text-danger">{error}</p>
+            {state === 'snapped' && <p>Предыдущая привязка сохранена.</p>}
+            <Button small disabled={!canEditGeometry} onClick={onSearch}>Повторить поиск</Button>
+          </> : choices === null ? <Button small disabled={!canEditGeometry} onClick={onSearch}>
             {state === 'snap_outdated' ? 'Перепривязать' : 'Найти тропу рядом'}
           </Button> : <>
             {choices.length === 0 && <p>Тропа рядом не найдена. Можно включить «Не привязывать» для этого участка.</p>}

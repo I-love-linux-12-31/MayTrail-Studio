@@ -52,7 +52,7 @@ function pendingBatches(district: District, completed: Set<number>): Part[][] {
   return batches
 }
 
-function surfaceOf(tags: Record<string, string>): Surface {
+export function surfaceOf(tags: Record<string, string>): Surface {
   if (['asphalt', 'concrete', 'paved', 'paving_stones'].includes(tags.surface)) return 'asphalt'
   if (['ground', 'dirt', 'earth', 'gravel', 'fine_gravel', 'compacted', 'unpaved', 'sand'].includes(tags.surface)) return 'ground'
   return tags.highway === 'path' ? 'trail' : 'unknown'
@@ -71,12 +71,12 @@ export function parseWays(body: string): OsmWayInput[] {
   })
 }
 
-function requestBody(url: string, signal: AbortSignal): Promise<string> {
+export function requestBody(url: string, signal: AbortSignal, timeoutMs = 65_000): Promise<string> {
   if (signal.aborted) return Promise.reject(new Error('Загрузка остановлена'))
   return new Promise((resolve, reject) => {
     const request = net.request(url)
     const stop = () => { request.abort(); fail(new Error('Загрузка остановлена')) }
-    const timer = setTimeout(() => { request.abort(); fail(new Error('Истекло время ожидания OSM')) }, 65000)
+    const timer = setTimeout(() => { request.abort(); fail(new GatewayError('Истекло время ожидания OSM')) }, timeoutMs)
     function cleanup() { clearTimeout(timer); signal.removeEventListener('abort', stop) }
     function fail(e: Error) { cleanup(); reject(e) }
     signal.addEventListener('abort', stop, { once: true })
@@ -86,6 +86,7 @@ function requestBody(url: string, signal: AbortSignal): Promise<string> {
       if (response.statusCode !== 200) {
         const message = `HTTP ${response.statusCode}`
         if (response.statusCode === 413) fail(new AreaTooLarge(message))
+        else if ([502, 503, 504].includes(response.statusCode)) fail(new GatewayError(message))
         else fail(response.statusCode === 400 ? new QueryError(message) : new Error(message))
         request.abort()
         return
@@ -111,9 +112,15 @@ function requestBody(url: string, signal: AbortSignal): Promise<string> {
 class QueryError extends Error {}
 class AreaTooLarge extends QueryError {}
 
-export class OverpassUnavailable extends Error {}
+class GatewayError extends Error {}
 
-function waitForRetry(signal: AbortSignal, delayMs = 30_000): Promise<void> {
+export class OverpassUnavailable extends Error {
+  constructor(message: string, readonly retryableGateway = false) {
+    super(message)
+  }
+}
+
+export function waitForRetry(signal: AbortSignal, delayMs = 30_000): Promise<void> {
   return new Promise(resolve => {
     function finish() {
       clearTimeout(timer)
@@ -132,27 +139,30 @@ const endpoints = [
 ]
 
 /** После переключения следующие части запрашиваются на последнем ответившем сервере. */
-export function createOverpassFetcher(read = requestBody) {
+export function createOverpassFetcher(read = requestBody, mode: 'district' | 'editor' = 'district') {
   let preferred = 0
   return async (bounds: string, signal: AbortSignal): Promise<OsmWayInput[]> => {
-    const query = '[out:json][timeout:45];way["highway"]["area"!="yes"](' + bounds + ');out tags geom qt;'
+    const limits = mode === 'editor' ? '[timeout:8][maxsize:33554432]' : '[timeout:45]'
+    const query = '[out:json]' + limits + ';way["highway"]["area"!="yes"](' + bounds + ');out tags geom qt;'
     const failures: string[] = []
+    let allGatewaysFailed = true
     for (let offset = 0; offset < endpoints.length; offset++) {
       if (signal.aborted) throw new Error('Загрузка остановлена')
       const index = (preferred + offset) % endpoints.length
       const endpoint = endpoints[index]
       try {
-        const body = await read(endpoint + '?data=' + encodeURIComponent(query), signal)
+        const body = await read(endpoint + '?data=' + encodeURIComponent(query), signal, mode === 'editor' ? 12_000 : 65_000)
         const ways = parseWays(body)
         preferred = index
         return ways
       } catch (reason) {
         if (signal.aborted || reason instanceof QueryError) throw reason
         const message = reason instanceof Error ? reason.message : String(reason)
+        if (!(reason instanceof GatewayError)) allGatewaysFailed = false
         failures.push(new URL(endpoint).hostname + ' — ' + message)
       }
     }
-    throw new OverpassUnavailable('Серверы Overpass не вернули дороги. Повторите загрузку позже. ' + failures.join('. '))
+    throw new OverpassUnavailable('Серверы Overpass не вернули дороги. Повторите загрузку позже. ' + failures.join('. '), allGatewaysFailed)
   }
 }
 

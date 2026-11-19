@@ -161,6 +161,10 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE settings ADD COLUMN suggest_resnap INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE segment ADD COLUMN osm_way_id TEXT;
   CREATE TABLE osm_download_part (district TEXT NOT NULL, part INTEGER PRIMARY KEY, ways TEXT NOT NULL);
+  `,
+  `
+  ALTER TABLE osm_way ADD COLUMN for_editor INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE osm_editor_cell (cell TEXT PRIMARY KEY);
   `
 ]
 
