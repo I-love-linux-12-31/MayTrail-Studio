@@ -188,7 +188,7 @@ function testGeometryHistory(): void {
   const removed = editRouteSegment(routeId, {
     kind: 'deleteSegment', segmentId: id, variantId, expected: current.segments[0].geometry.coordinates
   })
-  assert.deepEqual([removed.segments, removed.nodes, removed.variants[0].segmentIds], [[], [], []])
+  assert.deepEqual([removed.segments, removed.nodes, removed.variants], [[], [], []])
   const db = openDatabase()
   db.exec("CREATE TEMP TRIGGER fail_restore BEFORE INSERT ON segment BEGIN SELECT RAISE(ABORT, 'test undo'); END")
   assert.throws(() => replayRouteEdit(routeId, 'undo', removed.history.undo), /test undo/)
@@ -214,7 +214,14 @@ function testDeleteSharedSegment(): void {
   assert.deepEqual(saved.variants.find(v => v.id === southVariant.id)?.segmentIds, [shared.id, south.id])
   assert.deepEqual(saved.nodes, before.nodes)
   assert.deepEqual(saved.segments, before.segments)
-  assert.deepEqual(replayRouteEdit(routeId, 'undo', saved.history.undo).variants, before.variants)
+  const last = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: north.id, variantId: northVariant.id, expected: north.geometry.coordinates
+  })
+  assert.deepEqual(last.variants, before.variants.filter(v => v.id === southVariant.id))
+  assert.deepEqual(last.segments, before.segments.filter(s => s.id !== north.id))
+  const restored = replayRouteEdit(routeId, 'undo', last.history.undo)
+  assert.deepEqual(restored.variants, saved.variants)
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', restored.history.undo).variants, before.variants)
 }
 
 async function run(): Promise<void> {

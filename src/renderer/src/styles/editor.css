@@ -1074,10 +1074,21 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
   border: 2px solid var(--accent);
   border-radius: 50%;
   background: var(--surface);
-  cursor: grab;
 }
 
-.vertex-handle:active { cursor: grabbing; }
+.vertex-handle:focus {
+  background: var(--accent);
+  outline: 2px solid var(--surface);
+}
+
+.map-view__canvas .leaflet-interactive:is(path, .vertex-handle, .node-marker) {
+  cursor: pointer;
+}
+
+.leaflet-dragging .map-view__canvas .leaflet-interactive,
+.map-view__canvas .leaflet-marker-draggable:active {
+  cursor: grabbing;
+}
 
 .archive-match {
   display: grid;

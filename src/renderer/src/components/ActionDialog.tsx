@@ -6,13 +6,14 @@ interface Props {
   title: string
   submitLabel: string
   inputLabel?: string
+  focusSubmit?: boolean
   initialName?: string
   children?: ReactNode
   onSubmit: (name: string) => Promise<void>
   onClose: () => void
 }
 
-export function ActionDialog({ title, submitLabel, inputLabel = 'Название', initialName, children, onSubmit, onClose }: Props) {
+export function ActionDialog({ title, submitLabel, inputLabel = 'Название', focusSubmit, initialName, children, onSubmit, onClose }: Props) {
   const [name, setName] = useState(initialName ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +32,7 @@ export function ActionDialog({ title, submitLabel, inputLabel = 'Названи�
   return (
     <Modal title={title} onClose={onClose} dismissible={!busy} footer={<>
       <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
-      <Button variant="primary" disabled={!valid || busy} onClick={() => void submit()}>{submitLabel}</Button>
+      <Button variant="primary" data-initial-focus={focusSubmit || undefined} disabled={!valid || busy} onClick={() => void submit()}>{submitLabel}</Button>
     </>}>
       {children}
       {initialName !== undefined && <label className="field">{inputLabel}

@@ -22,6 +22,7 @@ export function VertexHandles({ points, onEdit, onMenu }: {
     for (let i = 1; i < line.length - 1; i++) {
       const label = `Точка ${i} · перетащить или удалить`
       const marker = L.marker(line[i], { icon, draggable: true, title: label, autoPanOnFocus: false }).addTo(group)
+      marker.on('click', () => marker.getElement()?.focus({ preventScroll: true }))
       marker.on('drag', () => preview.setLatLngs([line[i - 1], marker.getLatLng(), line[i + 1]]))
       marker.on('dragend', () => {
         const point = marker.getLatLng().wrap()
@@ -36,10 +37,11 @@ export function VertexHandles({ points, onEdit, onMenu }: {
       const element = marker.getElement()
       element?.setAttribute('aria-label', label)
       element?.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
         if (event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault()
           event.stopPropagation()
-          callbacks.current.onEdit({ kind: 'remove', index: i })
+          if (!event.repeat) callbacks.current.onEdit({ kind: 'remove', index: i })
         }
       })
     }

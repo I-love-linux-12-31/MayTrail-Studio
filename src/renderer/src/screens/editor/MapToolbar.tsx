@@ -32,12 +32,13 @@ interface MapToolbarProps {
   snapDisabledReason?: string
   onSelect: (tool: ToolId) => void
   onUndo: () => void
+  onDeleteSegment?: () => void
   onRedo: () => void
   canUndo: boolean
   canRedo: boolean
 }
 
-export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo, onRedo, canUndo, canRedo }: MapToolbarProps) {
+export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo, onRedo, onDeleteSegment, canUndo, canRedo }: MapToolbarProps) {
   // Горячие клавиши инструментов — когда фокус не в поле ввода.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -51,6 +52,13 @@ export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo
         }
         return
       }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (!onDeleteSegment || event.defaultPrevented || event.shiftKey || event.isComposing) return
+        if (event.target instanceof Element && event.target.closest('.vertex-handle, .node-marker, .variant-row')) return
+        event.preventDefault()
+        if (!event.repeat) onDeleteSegment()
+        return
+      }
       const tool = tools.find(id => TOOLS[id].key === event.key.toUpperCase() || TOOLS[id].key === codeLetter(event.code))
       if (tool !== undefined && !(tool === 'snap' && snapDisabledReason)) {
         event.preventDefault()
@@ -61,7 +69,7 @@ export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tools, active, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo])
+  }, [tools, active, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo, onDeleteSegment])
 
   return (
     <div className="map-toolbar" role="toolbar" aria-label="Инструменты">

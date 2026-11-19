@@ -1,7 +1,7 @@
 import { isPosition } from '@shared/model'
 import { openDatabase } from './database'
 import {
-  deleteSegment, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
+  deleteSegment, deleteVariant, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
   polylineLengthM, updateSegment
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
@@ -35,6 +35,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
         db.prepare(`DELETE FROM node WHERE id IN (?, ?) AND route_id = ? AND NOT EXISTS
           (SELECT 1 FROM segment WHERE start_node_id = node.id OR end_node_id = node.id)`).run(segment.startNodeId, segment.endNodeId, routeId)
       }
+      if (active && listVariantSegments(active.id).length === 0) deleteVariant(active.id)
       return
     }
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')

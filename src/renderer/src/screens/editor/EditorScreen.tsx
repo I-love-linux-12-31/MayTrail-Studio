@@ -209,6 +209,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       const saved = await window.maytrail.editSegment({
         ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates
       })
+      if (action.kind === 'deleteSegment') {
+        setSelectedSegmentId(null)
+        setRightPanel(null)
+      }
       if (action.kind === 'applySnap') {
         const label = action.candidate.partial ? 'Часть участка привязана' : 'Участок привязан'
         toasts.show({ kind: 'success', text: `${label} · ${action.candidate.name}` })
@@ -267,6 +271,13 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [tool, menu.menu, dialog, layersOpen, rightPanel, clearSnap])
+
+  function requestVariantDeletion(variantId: number): void {
+    const stats = variantLayers.find(layer => layer.stats.variant.id === variantId)?.stats
+    if (!stats || stats.variant.status === 'approved' || details?.route.isArchive || editing.current ||
+        savingLine || dialog) return
+    setDialog({ kind: 'variant', action: 'delete', id: variantId, title: stats.title })
+  }
 
   function variantMenu(variantId: number): MenuEntry[] {
     const index = variantLayers.findIndex(layer => layer.stats.variant.id === variantId)
@@ -337,10 +348,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       {
         label: 'Удалить вариант',
         icon: 'trash',
-        shortcut: 'Del',
+        shortcut: 'Del / ⌫',
         danger: true,
         disabled: isApproved || details?.route.isArchive,
-        onSelect: () => setDialog({ kind: 'variant', action: 'delete', id: variantId, title: layer.stats.title })
+        onSelect: () => requestVariantDeletion(variantId)
       }
     ]
   }
@@ -377,10 +388,14 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     else setDialog({ kind: 'surface', segment, variantId, whole, approved })
   }
 
+  function canDeleteSegment(variantId: number | null): boolean {
+    return !!details && !details.route.isArchive &&
+      (variantId === null || details.variants.find(v => v.id === variantId)?.status === 'draft')
+  }
+
   function segmentMenu(segmentId: number, variantId: number | null, hit?: LineHit): MenuEntry[] {
     const variant = variantLayers.find(layer => layer.stats.variant.id === variantId)?.stats
     const segment = variant?.segments.find(item => item.segment.id === segmentId)
-    const canDelete = !details?.route.isArchive && (variantId === null || details?.variants.find(v => v.id === variantId)?.status === 'draft')
     const title = segment !== undefined ? `Участок ${segment.fromLabel} → ${segment.toLabel}` : 'Участок'
     const stub = (feature: string) => () => toasts.notImplemented(feature)
     return [
@@ -432,7 +447,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         }
       },
       { kind: 'separator' },
-      { label: 'Удалить участок', icon: 'trash', danger: true, disabled: !canDelete, onSelect: () => edit(segmentId, variantId, { kind: 'deleteSegment' }) }
+      { label: 'Удалить участок', icon: 'trash', shortcut: 'Del / ⌫', danger: true, disabled: !canDeleteSegment(variantId), onSelect: () => edit(segmentId, variantId, { kind: 'deleteSegment' }) }
     ]
   }
 
@@ -627,7 +642,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             onMenu={(index, x, y) => menu.openAt(x, y, [{
               label: 'Начать ответвление здесь', icon: 'gitFork', onSelect: () => branchOnSegment(selectedSegment.segment.id, activeVariantId, index, selectedSegment.segment.geometry.coordinates[index])
             }, {
-              label: 'Удалить точку', icon: 'trash', danger: true,
+              label: 'Удалить точку', icon: 'trash', shortcut: 'Del / ⌫', danger: true,
               onSelect: () => edit(selectedSegment.segment.id, activeVariantId, { kind: 'remove', index })
             }])}
           />
@@ -658,6 +673,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           onRouteMenu={element => menu.openBelow(element, routeMenu())}
           onAddVariant={() => chooseTool('line')}
           onActivateVariant={setActiveVariantId}
+          onDeleteVariant={requestVariantDeletion}
           onToggleVariant={toggleHidden}
           onVariantMenu={(variantId, x, y) => menu.openAt(x, y, variantMenu(variantId))}
           onSelectSegment={segmentId => selectSegment(segmentId, activeVariantId)}
@@ -674,6 +690,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             snapDisabledReason={snapDisabledReason}
             active={tool}
             onSelect={chooseTool}
+            onDeleteSegment={selectedSegment && rightPanel?.kind === 'segment' && !layersOpen && tool !== 'line' &&
+              canDeleteSegment(activeVariantId) && !editPending
+              ? () => edit(selectedSegment.segment.id, activeVariantId, { kind: 'deleteSegment' }) : undefined}
             onUndo={() => replay('undo')}
             onRedo={() => replay('redo')}
             canUndo={details?.history.undo != null && !editPending && tool !== 'line' && !dialog && !menu.menu}
@@ -854,6 +873,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         onSaved={saved => { acceptChanges(saved); afterNodeMove(saved, dialog.move.nodeId) }} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'variant' && <ActionDialog
         title={dialog.action === 'rename' ? 'Переименовать вариант' : dialog.action === 'archive' ? 'Перевести вариант в архив?' : 'Удалить вариант?'}
+        focusSubmit={dialog.action === 'delete'}
         submitLabel={dialog.action === 'delete' ? 'Удалить' : dialog.action === 'archive' ? 'Перевести' : 'Сохранить'}
         initialName={dialog.action === 'rename' ? dialog.title : undefined} onClose={() => setDialog(null)}
         onSubmit={async name => acceptChanges(await window.maytrail.manageVariant(routeId, dialog.id,
