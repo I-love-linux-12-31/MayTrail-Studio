@@ -29,7 +29,7 @@ export function registerOsmIpc(): void {
     const search = searches.get(sender.id)
     if (search && search.token === token) search.controller.abort()
   })
-  handleProtected(IpcChannel.OsmSearch, async ({ sender }, id, token) => {
+  handleProtected(IpcChannel.OsmSearch, async ({ sender }, id, token, mode) => {
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('Не выбран участок')
     const senderId = sender.id
     searches.get(senderId)?.controller.abort()
@@ -43,7 +43,7 @@ export function registerOsmIpc(): void {
         if (token) sender.send(IpcChannel.OsmSearchProgress, token, status)
       })
       assertUnlocked()
-      return choices
+      return mode === 'map' ? choices : choices.slice(0, 3)
     } finally {
       sender.removeListener('destroyed', stop)
       if (searches.get(senderId)?.controller === controller) searches.delete(senderId)

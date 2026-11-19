@@ -28,6 +28,7 @@ import { CompareVariantsDialog } from './CompareVariantsDialog'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
 import { VertexHandles } from './VertexHandles'
 import { ActionDialog } from '../../components/ActionDialog'
+import { SnapTargets } from './SnapTargets'
 import { OsmRoadLayer } from './OsmRoadLayer'
 import { MoveNodeDialog, type NodeMove } from './MoveNodeDialog'
 import { LineDrawing, type BranchStart } from './LineDrawing'
@@ -138,12 +139,13 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }, [details, active])
 
-  const preview = rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
+  const preview = tool !== 'snap' && rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
     ? snap.choices[snap.selected] : null
 
   function acceptChanges(saved: EditorDetails): void {
     clearSnap()
     setDetails(saved)
+    setTool(current => current === 'snap' ? 'select' : current)
     setActiveVariantId(current => saved.variants.some(v => v.id === current) ? current : saved.variants[0]?.id ?? null)
     setSelectedSegmentId(current => saved.segments.some(seg => seg.id === current) ? current : null)
   }
@@ -165,6 +167,23 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       !details.variants.some(v => v.segmentIds.includes(segmentId) && v.status !== 'draft')
   }
 
+  const snapDisabledReason = !selectedSegment || rightPanel?.kind !== 'segment'
+    ? 'Сначала выберите участок маршрута'
+    : !writable(selectedSegment.segment.id) ? 'Участок доступен только для чтения'
+    : details?.route.doNotSnap || selectedSegment.segment.doNotSnap ? 'Для участка отключена привязка'
+    : activeLayer?.hidden ? 'Сначала покажите вариант на карте'
+    : tool === 'line' ? 'Сначала завершите рисование' : undefined
+
+  useEffect(() => {
+    if (tool !== 'snap') return
+    if (snapDisabledReason || selectedSegmentId === null) {
+      setTool('select')
+      return
+    }
+    void searchSnap(selectedSegmentId, 'map')
+    return clearSnap
+  }, [tool, selectedSegmentId, snapDisabledReason, searchSnap, clearSnap])
+
   async function applyEdit(operation: () => Promise<EditorDetails>): Promise<void> {
     if (editing.current || savingLine) return
     editing.current = true
@@ -183,9 +202,16 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   function edit(segmentId: number, variantId: number | null, action: SegmentEdit): void {
     const segment = details?.segments.find(item => item.id === segmentId)
     if (!segment) return
-    void applyEdit(() => window.maytrail.editSegment({
-      ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates
-    }))
+    void applyEdit(async () => {
+      const saved = await window.maytrail.editSegment({
+        ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates
+      })
+      if (action.kind === 'applySnap') {
+        const label = action.candidate.partial ? 'Часть участка привязана' : 'Участок привязан'
+        toasts.show({ kind: 'success', text: `${label} · ${action.candidate.name}` })
+      }
+      return saved
+    })
   }
 
   function replay(direction: 'undo' | 'redo'): void {
@@ -216,6 +242,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         const inActive = active?.segments.some(segment => segment.segment.id === segmentId) ?? false
         if (!inActive) setActiveVariantId(variantId)
       }
+      setTool(current => current === 'snap' ? 'select' : current)
       clearSnap()
       setSelectedSegmentId(segmentId)
       setRightPanel({ kind: 'segment' })
@@ -456,9 +483,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function chooseTool(next: ToolId): void {
     if (savingLine || editing.current || dialog !== null) return
-    if (tool === 'line' && next === 'snap' && !details?.route.doNotSnap) {
-      setSearchAfterDraw(value => !value)
-      return
+    if (next === 'snap') {
+      if (snapDisabledReason) return
+      setLayersOpen(false)
+      if (tool === 'snap') next = 'select'
     }
     if (['line', 'point', 'node', 'split', 'move'].includes(next)) {
       if (!details) return
@@ -530,7 +558,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         {details !== null && (
           <RouteLayers
-            interactive={tool !== 'line'}
+            interactive={tool !== 'line' && tool !== 'snap'}
             differences={highlightComparison}
             moveNodes={tool === 'move' && !details.route.isArchive}
             onNodeMenu={(index, x, y, contextMenu) => {
@@ -571,10 +599,6 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             theme={basemap.theme}
             onSegmentClick={(id, variantId, hit) => {
               selectSegment(id, variantId)
-              if (tool === 'snap') {
-                if (writable(id)) void searchSnap(id)
-                else toasts.show({ text: 'Выберите участок черновика' })
-              }
               if (tool === 'node') branchOnSegment(id, variantForSegment(id, variantId), hit.index, hit.splitPoint)
               if (tool === 'split') {
                 edit(id, variantForSegment(id, variantId), { kind: 'split', index: hit.index, point: hit.splitPoint })
@@ -601,6 +625,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           />
         )}
         {showRoads && <OsmRoadLayer satellite={satellite} />}
+        {tool === 'snap' && !snapDisabledReason && selectedSegment && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && (
+          <SnapTargets choices={snap.choices} onApply={candidate => edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })} />
+        )}
         {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }]} dashed color="#db6718" theme={basemap.theme} />}
         {archiveTrack !== null && (
           <TrackOverlay
@@ -636,6 +663,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         <div className="map-top-center">
           <MapToolbar
             tools={EDITOR_TOOLS}
+            snapDisabledReason={snapDisabledReason}
             active={tool}
             onSelect={chooseTool}
             onUndo={() => replay('undo')}
@@ -703,7 +731,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 onClose={() => setLayersOpen(false)}
               />
             )}
-            {!layersOpen && rightPanel?.kind === 'segment' && selectedSegment !== null && active !== null && (
+            {tool !== 'snap' && !layersOpen && rightPanel?.kind === 'segment' && selectedSegment !== null && active !== null && (
               <SegmentPanel
                 segment={selectedSegment}
                 canEditGeometry={writable(selectedSegment.segment.id) && !editPending}
@@ -756,12 +784,23 @@ export function EditorScreen({ routeId }: { routeId: number }) {
               <strong>
                 {tool === 'line' ? `Вариант ${variantLetter(details?.variants.length ?? 0)} · рисование` : TOOLS[tool].label}
               </strong>
-              <span className="muted">{savingLine ? 'Сохранение…' : TOOLS[tool].hint}</span>
+              {tool === 'snap' ? (
+                <span role="status" className="muted">
+                  {editPending ? 'Сохраняем привязку…' : snap?.phase === 'error' ? snap.message
+                    : snap?.phase === 'loading' && snap.progress?.retrying ? 'Повторяем загрузку троп…'
+                    : snap?.phase === 'loading' && snap.progress ? `Загрузка троп · ${snap.progress.completed} из ${snap.progress.total}`
+                    : snap?.phase !== 'ready' ? 'Ищем подходящие тропы…'
+                    : snap.choices.length ? TOOLS.snap.hint
+                    : `В пределах ${settings?.snapToleranceM ?? 25} м подходящих троп нет`}
+                </span>
+              ) : <span className="muted">{savingLine ? 'Сохранение…' : TOOLS[tool].hint}</span>}
+              {tool === 'snap' && snap?.phase === 'error' && selectedSegmentId !== null && (
+                <Button small onClick={() => void searchSnap(selectedSegmentId, 'map')}>Повторить поиск</Button>
+              )}
               {tool === 'line' && (
                 <span className="tool-hint__extra">
                   Прилипать к тропам
                   <Toggle checked={searchAfterDraw && !details?.route.doNotSnap} disabled={details?.route.doNotSnap} label="Прилипать к тропам" title="Предложить привязку после завершения линии" onChange={setSearchAfterDraw} />
-                  <span className="kbd">M</span>
                 </span>
               )}
             </div>

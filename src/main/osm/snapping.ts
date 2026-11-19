@@ -86,7 +86,7 @@ function matchWay(way: OsmWayInput, source: Sample[], coordinates: Position[], t
           const points = [start.point, ...path, end.point].filter((p, i, all) =>
             i === 0 || p[0] !== all[i - 1][0] || p[1] !== all[i - 1][1])
           best = { osmId: way.osmId, name: way.tags.name || `OSM · ${way.osmId}`, surface: way.surface,
-            points, deviationM: deviation, fromM: start.meters, toM: end.meters, partial,
+            wayGeometry: way.geometry, points, deviationM: deviation, fromM: start.meters, toM: end.meters, partial,
             lengthM: source[source.length - 1].meters - span + polylineLengthM(points) }
         }
       }
@@ -104,7 +104,7 @@ export function getSnapSegment(segmentId: number): Segment {
   return segment
 }
 
-export function findSnap(segmentId: number): SnapCandidate[] {
+export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
   const segment = getSnapSegment(segmentId)
   const tolerance = getSettings().snapToleranceM
   const box = bboxOf(segment.geometry)
@@ -113,10 +113,10 @@ export function findSnap(segmentId: number): SnapCandidate[] {
     minLng: box.minLng - tolerance / scale, maxLng: box.maxLng + tolerance / scale })
   if (!ways.length) return []
   const source = samples(segment.geometry.coordinates, Math.max(3, tolerance / 2))
-  return ways.map(way => matchWay(way, source, segment.geometry.coordinates, tolerance, scale))
+  const targets = osmId === undefined ? ways : ways.filter(way => way.osmId === osmId)
+  return targets.map(way => matchWay(way, source, segment.geometry.coordinates, tolerance, scale))
     .filter((item): item is SnapCandidate => item !== null)
     .sort((a, b) => Number(a.partial) - Number(b.partial) || a.deviationM - b.deviationM || (b.toM - b.fromM) - (a.toM - a.fromM))
-    .slice(0, 3)
 }
 
 function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
@@ -134,8 +134,9 @@ function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
 }
 
 export function applySnap(original: Segment, owners: Variant[], requested: unknown): void {
-  const candidate = findSnap(original.id).find(item => JSON.stringify(item) === JSON.stringify(requested))
-  if (!candidate) throw new Error('Предложение изменилось. Выполните поиск ещё раз')
+  const osmId = requested && typeof requested === 'object' && 'osmId' in requested ? requested.osmId : null
+  const candidate = typeof osmId === 'string' ? findSnap(original.id, osmId)[0] : undefined
+  if (!candidate || JSON.stringify(candidate) !== JSON.stringify(requested)) throw new Error('Предложение изменилось. Выполните поиск ещё раз')
   let segment = original
   if (candidate.partial) {
     segment = updateSegment(segment.id, { state: 'not_snapped', osmWayId: null })!

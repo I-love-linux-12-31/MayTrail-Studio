@@ -192,6 +192,13 @@ export async function testOsm() {
   const parallel = way('2',[60,55.99995],[60.002,55.99995])
   replaceOsmWays([road,parallel])
   assert.deepEqual(findSnap(seg.id).map(c=>c.osmId),['2','1'])
+  // Магнит позволяет вручную выбрать и четвёртую параллельную тропу.
+  replaceOsmWays([road, parallel, way('6', [60,56.00014], [60.002,56.00014]), way('7', [60,56.00018], [60.002,56.00018])])
+  const fourth = findSnap(seg.id)[3]
+  assert.equal(fourth.osmId, '7')
+  const picked = editRouteSegment(id, { ...base, kind: 'applySnap', candidate: fourth })
+  assert.equal(picked.segments[0].osmWayId, '7')
+  assert.deepEqual(replayRouteEdit(id, 'undo', picked.history.undo!).segments, before.segments)
   replaceOsmWays([way('3',[60.1,56],[60.101,56])])
   assert.deepEqual(findSnap(seg.id),[])
   assert.throws(()=>editRouteSegment(id,{...base,kind:'applySnap',candidate}),/изменилось/)

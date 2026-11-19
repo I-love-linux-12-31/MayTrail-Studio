@@ -36,6 +36,8 @@ export interface SnapCandidate {
   osmId: string
   name: string
   surface: Surface
+  /** Линия OSM для выбора на карте, включая продолжение за пределами участка. */
+  wayGeometry: LineString
   deviationM: number
   lengthM: number
   points: Position[]

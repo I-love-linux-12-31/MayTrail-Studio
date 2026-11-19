@@ -21,7 +21,7 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
     icon: 'magnet',
     label: 'Привязать к тропам',
     key: 'M',
-    hint: 'Щелчок по участку — предложить привязку · геометрия не изменится без подтверждения'
+    hint: 'Наведите на тропу · щелчок — привязать · Esc — отмена'
   },
   move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Перетащите узел · Ctrl+Z — отменить сдвиг' }
 }
@@ -29,6 +29,7 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
 interface MapToolbarProps {
   tools: ToolId[]
   active: ToolId
+  snapDisabledReason?: string
   onSelect: (tool: ToolId) => void
   onUndo: () => void
   onRedo: () => void
@@ -36,7 +37,7 @@ interface MapToolbarProps {
   canRedo: boolean
 }
 
-export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, canRedo }: MapToolbarProps) {
+export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo, onRedo, canUndo, canRedo }: MapToolbarProps) {
   // Горячие клавиши инструментов — когда фокус не в поле ввода.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -51,7 +52,7 @@ export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, c
         return
       }
       const tool = tools.find(id => TOOLS[id].key === event.key.toUpperCase() || TOOLS[id].key === codeLetter(event.code))
-      if (tool !== undefined) {
+      if (tool !== undefined && !(tool === 'snap' && snapDisabledReason)) {
         event.preventDefault()
         onSelect(tool)
       } else if (event.key === 'Escape' && active !== 'select') {
@@ -60,7 +61,7 @@ export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, c
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tools, active, onSelect, canUndo, canRedo, onUndo, onRedo])
+  }, [tools, active, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo])
 
   return (
     <div className="map-toolbar" role="toolbar" aria-label="Инструменты">
@@ -73,7 +74,9 @@ export function MapToolbar({ tools, active, onSelect, onUndo, onRedo, canUndo, c
             className={`tool${active === id ? ' tool--active' : ''}`}
             aria-pressed={active === id}
             aria-label={`${tool.label} (${tool.key})`}
-            data-tip={`${tool.label}  ${tool.key}`}
+            disabled={id === 'snap' && !!snapDisabledReason}
+            title={id === 'snap' ? snapDisabledReason : undefined}
+            data-tip={(id === 'snap' && snapDisabledReason) || `${tool.label}  ${tool.key}`}
             onClick={() => onSelect(id)}
           >
             <Icon name={tool.icon} size={16} />
