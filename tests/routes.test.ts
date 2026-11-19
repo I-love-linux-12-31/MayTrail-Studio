@@ -1,3 +1,4 @@
+import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
 import { testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
@@ -35,11 +36,11 @@ function createTestSegment(start: Node, end: Node, ...points: Position[]) {
   })
 }
 
-function withTestDatabase(test: () => void): void {
+async function withTestDatabase(test: () => void | Promise<void>): Promise<void> {
   const userData = mkdtempSync(join(tmpdir(), 'maytrail-routes-test-'))
   try {
     app.setPath('userData', userData)
-    test()
+    await test()
   } finally {
     closeDatabase()
     rmSync(userData, { recursive: true, force: true })
@@ -214,27 +215,31 @@ function testDeleteSharedSegment(): void {
   assert.deepEqual(replayRouteEdit(routeId, 'undo', saved.history.undo).variants, before.variants)
 }
 
-try {
-  withTestDatabase(testRouteApprovalAndSurface)
+async function run(): Promise<void> {
+  await withTestDatabase(testVariantExport)
+  console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
+  await withTestDatabase(testRouteApprovalAndSurface)
   console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
-  withTestDatabase(testBranchFromLineAndApprovedMove)
+  await withTestDatabase(testBranchFromLineAndApprovedMove)
   console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
-  withTestDatabase(testForkAndCopy)
+  await withTestDatabase(testForkAndCopy)
   console.log('OK: развилка сохраняет общий участок, копия маршрута имеет независимую геометрию')
-  withTestDatabase(testSplitSharedReversed)
+  await withTestDatabase(testSplitSharedReversed)
   console.log('OK: разделение общего участка сохраняет направление, покрытие и историю')
-  withTestDatabase(testGeometryHistory)
+  await withTestDatabase(testGeometryHistory)
   console.log('OK: 20 шагов истории, повтор, откат ошибки и восстановление пространственного индекса')
-  withTestDatabase(testDeleteSharedSegment)
+  await withTestDatabase(testDeleteSharedSegment)
   console.log('OK: удаление общего участка из варианта сохраняет его в соседнем варианте')
-  withTestDatabase(testFirstLine)
+  await withTestDatabase(testFirstLine)
   console.log('OK: первая линия записывается целиком и сохраняется после открытия базы')
-  withTestDatabase(testSharedSegment)
+  await withTestDatabase(testSharedSegment)
   console.log('OK: правка общего участка сохраняется в обоих вариантах')
-  withTestDatabase(testMoveSharedNode)
+  await withTestDatabase(testMoveSharedNode)
   console.log('OK: перенос общего узла сохраняется в геометрии связанных участков')
   app.exit(0)
-} catch (error) {
+}
+
+void run().catch(error => {
   console.error(error)
   app.exit(1)
-}
+})

@@ -1,15 +1,17 @@
 import type { LineString, Route } from '@shared/model'
+import { describeRoute, escapeXml, formatCoord } from '../exportXml'
 
 // Запись KML 2.2 при экспорте маршрута (ФТ-11): файлы открываются в QGIS и
 // Google Earth (раздел 11 ТЗ). Название маршрута, год и вариант выносятся в
-// <name> и <description>; геометрия — одна <LineString> внутри <Placemark>.
+// <name> и <description>; линии одного варианта входят в один <Placemark>.
 // Внешние зависимости не используются.
 
 /**
  * Строит KML-документ для трека маршрута. variantName — название варианта,
  * из которого собрана геометрия; null, если у варианта нет имени.
  */
-export function buildKml(route: Route, variantName: string | null, geometry: LineString): string {
+export function buildKml(route: Route, variantName: string | null, geometry: LineString | LineString[]): string {
+  const lines = Array.isArray(geometry) ? geometry : [geometry]
   const parts: string[] = []
   parts.push('<?xml version="1.0" encoding="UTF-8"?>')
   parts.push('<kml xmlns="http://www.opengis.net/kml/2.2">')
@@ -20,43 +22,17 @@ export function buildKml(route: Route, variantName: string | null, geometry: Lin
   parts.push('    <Placemark>')
   parts.push(`      <name>${escapeXml(route.name)}</name>`)
   parts.push(`      <description>${escapeXml(describeRoute(route, variantName))}</description>`)
-  parts.push('      <LineString>')
-  // tessellate: линия ложится на рельеф, а не пробивает его под землёй.
-  parts.push('        <tessellate>1</tessellate>')
-  parts.push(`        <coordinates>${formatCoordinates(geometry)}</coordinates>`)
-  parts.push('      </LineString>')
+  if (lines.length > 1) parts.push('      <MultiGeometry>')
+  for (const line of lines) {
+    parts.push('      <LineString>')
+    parts.push('        <tessellate>1</tessellate>')
+    const coords = line.coordinates.map(([lng, lat]) => `${formatCoord(lng)},${formatCoord(lat)}`).join(' ')
+    parts.push(`        <coordinates>${coords}</coordinates>`)
+    parts.push('      </LineString>')
+  }
+  if (lines.length > 1) parts.push('      </MultiGeometry>')
   parts.push('    </Placemark>')
   parts.push('  </Document>')
   parts.push('</kml>')
   return parts.join('\n')
-}
-
-/** Строка «Год: N · Вариант: X» — видна в свойствах в QGIS и Google Earth. */
-function describeRoute(route: Route, variantName: string | null): string {
-  const variantPart = variantName !== null && variantName !== '' ? ` · Вариант: ${variantName}` : ''
-  return `Год: ${route.year}${variantPart}`
-}
-
-/** Координаты «lon,lat[,alt]» через пробел — порядок KML, в отличие от GPX. */
-function formatCoordinates(geometry: LineString): string {
-  return geometry.coordinates.map(([lng, lat]) => `${formatCoord(lng)},${formatCoord(lat)}`).join(' ')
-}
-
-/** Экранирует текст для XML-элементов и атрибутов. */
-function escapeXml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;')
-}
-
-/**
- * Координата с точностью 7 знаков (около 1 см) без хвостовых нулей: полная
- * точность number даёт шум вида 56.372850000000004.
- */
-function formatCoord(value: number): string {
-  const fixed = value.toFixed(7).replace(/0+$/, '').replace(/\.$/, '')
-  return fixed === '-0' ? '0' : fixed
 }

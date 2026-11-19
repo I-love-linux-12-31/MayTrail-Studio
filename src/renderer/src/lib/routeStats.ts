@@ -1,6 +1,6 @@
-import { variantNodeIds } from '@shared/variantPath'
+import { variantLines, variantNodeIds } from '@shared/variantPath'
 import type { AppSettings, RouteDetails, SegmentDetails, VariantDetails } from '@shared/ipc'
-import { SURFACES, type LineString, type Position, type Surface } from '@shared/model'
+import { SURFACES, type LineString, type Surface } from '@shared/model'
 import { variantLetter } from './format'
 
 // Расчёты для показа варианта (ФТ-07, ФТ-08): длины участков, протяжённость по
@@ -209,18 +209,6 @@ export function resolveCssColor(css: string): string {
  * сторону, разворачивается; стыковая точка добавляется один раз.
  */
 export function variantGeometry(stats: VariantStats): LineString | null {
-  const coordinates: Position[] = []
-  stats.segments.forEach((segment, index) => {
-    let points = segment.segment.geometry.coordinates
-    const nextNodeId = stats.nodes[index + 1]?.nodeId
-    if (nextNodeId !== undefined && segment.segment.startNodeId === nextNodeId && segment.segment.endNodeId !== nextNodeId) {
-      points = [...points].reverse()
-    }
-    for (const point of points) {
-      const previous = coordinates[coordinates.length - 1]
-      if (previous !== undefined && previous[0] === point[0] && previous[1] === point[1]) continue
-      coordinates.push(point)
-    }
-  })
-  return coordinates.length >= 2 ? { type: 'LineString', coordinates } : null
+  const lines = variantLines(stats.segments.map(s => s.segment))
+  return lines.length ? { type: 'LineString', coordinates: lines.flatMap(line => line.coordinates) } : null
 }

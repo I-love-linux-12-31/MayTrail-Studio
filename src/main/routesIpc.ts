@@ -11,9 +11,9 @@ import {
 import type { LineString, Position, Route, Segment } from '@shared/model'
 import { getRoute, getSegment, listRoutes, listSegmentsByRoute, listVariantSegments, listVariantsByRoute } from './repository'
 import { handleProtected } from './auth/guard'
-import { buildGpx } from './gpx/exportGpx'
-import { buildKml } from './kml/exportKml'
-import { createKmz } from './kml/kmz'
+import { exportContent, exportVariants } from './variantExport'
+import { variantLines } from '@shared/variantPath'
+import { variantLetter } from '@shared/exportNames'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from './routeHistory'
 import { manageRoute, manageVariant } from './routeManagement'
 import { moveEditorNode } from './routeTopology'
@@ -29,8 +29,8 @@ import { getRouteDetails, getRouteSummaries } from './routeOverview'
 interface RouteGeometry {
   /** Название варианта, из которого собрана линия; null — вариант не выбран. */
   variantName: string | null
-  /** null — у маршрута нет ни одного участка с геометрией. */
-  geometry: LineString | null
+  /** Непрерывные части выбранного трека. */
+  lines: LineString[]
 }
 
 export function registerRoutesIpc(): void {
@@ -68,15 +68,24 @@ export function registerRoutesIpc(): void {
 
   handleProtected(IpcChannel.RoutesTrack, (_event, request: unknown): RouteTrack => {
     const routeId = parseRouteId(request)
-    return { routeId, geometry: getRouteGeometry(routeId).geometry }
+    const lines = getRouteGeometry(routeId).lines
+    return { routeId, geometry: lines.length ? { type: 'LineString', coordinates: lines.flatMap(line => line.coordinates) } : null }
   })
+
+  handleProtected(IpcChannel.RoutesExportFolder, async event => {
+    const options: Electron.OpenDialogOptions = { title: 'Папка для экспорта', properties: ['openDirectory', 'createDirectory'] }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? null : result.filePaths[0] ?? null
+  })
+  handleProtected(IpcChannel.RoutesExportVariants, (_event, request) => exportVariants(request))
 
   handleProtected(IpcChannel.RoutesExport, async (event, request: unknown): Promise<RouteExportResult> => {
     const routeId = parseRouteId(request)
     const route = getRoute(routeId)
     if (!route) throw new Error(`Маршрут не найден: ${routeId}`)
-    const { variantName, geometry } = getRouteGeometry(routeId)
-    if (geometry === null) {
+    const { variantName, lines } = getRouteGeometry(routeId)
+    if (lines.length === 0) {
       throw new Error('У маршрута нет участков с геометрией — экспортировать нечего')
     }
 
@@ -84,13 +93,7 @@ export function registerRoutesIpc(): void {
     if (targetPath === null) return { path: null }
 
     const format = formatOfPath(targetPath)
-    if (format === 'kmz') {
-      await writeFile(targetPath, createKmz(buildKml(route, variantName, geometry)))
-    } else {
-      const content =
-        format === 'gpx' ? buildGpx(route, variantName, geometry) : buildKml(route, variantName, geometry)
-      await writeFile(targetPath, content, 'utf8')
-    }
+    await writeFile(targetPath, exportContent(format, route, variantName, lines))
     return { path: targetPath }
   })
 }
@@ -110,9 +113,10 @@ function getRouteGeometry(routeId: number): RouteGeometry {
     const segments = segmentIds
       .map(id => getSegment(id))
       .filter((item): item is Segment => item !== undefined)
-    return { variantName: variant.name, geometry: joinSegments(segments) }
+    return { variantName: variant.name || `Вариант ${variantLetter(variants.indexOf(variant))}`, lines: variantLines(segments) }
   }
-  return { variantName: null, geometry: joinSegments(listSegmentsByRoute(routeId)) }
+  const geometry = joinSegments(listSegmentsByRoute(routeId))
+  return { variantName: null, lines: geometry ? [geometry] : [] }
 }
 
 /**

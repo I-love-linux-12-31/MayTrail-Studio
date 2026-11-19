@@ -38,6 +38,8 @@ export const IpcChannel = {
   RoutesDetails: 'routes:details',
   RoutesTrack: 'routes:track',
   RoutesExport: 'routes:export',
+  RoutesExportFolder: 'routes:export-folder',
+  RoutesExportVariants: 'routes:export-variants',
   TilesGet: 'tiles:get',
   TilesCacheStats: 'tiles:cache-stats',
   TilesCacheClear: 'tiles:cache-clear',
@@ -193,7 +195,14 @@ export interface RouteTrack {
 /** Формат экспорта маршрута (ФТ-11): GPX, KML или KMZ. */
 export type RouteExportFormat = 'gpx' | 'kml' | 'kmz'
 
-/** Результат экспорта: путь записанного файла; null — выбор места отменён. */
+export interface VariantExportRequest {
+  routeId: number
+  folder: string
+  variantIds: number[]
+  formats: RouteExportFormat[]
+}
+
+/** Результат одиночного экспорта, null при отмене выбора файла. */
 export interface RouteExportResult {
   path: string | null
 }
@@ -288,6 +297,8 @@ export interface MayTrailApi {
    * формат определяется по расширению выбранного имени файла.
    */
   exportRoute(routeId: number): Promise<RouteExportResult>
+  pickExportFolder(): Promise<string | null>
+  exportVariants(request: VariantExportRequest): Promise<string[]>
   /** Тайл подложки: кэш на диске, при промахе — загрузка и запись в кэш. */
   getTile(layer: TileLayer, z: number, x: number, y: number): Promise<TileResult>
   /** Статистика кэша тайлов по слоям — для настроек (ФТ-15). */
