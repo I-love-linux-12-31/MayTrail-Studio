@@ -58,8 +58,10 @@ export function OsmDownloadPanel() {
       <div className="setting-row"><div><strong>Локальные данные</strong>
         <div>{status.updatedAt ? `Обновлены ${status.updatedAt} UTC` : 'Ещё не загружены'}</div>
         {status.loadedDistrict && <small>{boundsText(status.loadedDistrict)}</small>}
-        {(status.running || status.completed > 0) && <div role="status">Загружено частей района: {status.completed} из {status.total}</div>}
-        {status.retrying && <div role="status">Серверы временно недоступны. Повторим запрос через 30 секунд.</div>}
+        {(status.running || status.completed > 0) && <div role="status">
+          {status.requestingDistrict ? 'Запрашиваем весь район…' : `Загружено частей района: ${status.completed} из ${status.total}`}
+        </div>}
+        {status.retrying && <div role="status">Серверы временно недоступны. Ожидаем повторного запроса.</div>}
       </div><Button disabled={busy} onClick={() => void download()}>{status.running ? 'Остановить' : status.completed && !form ? 'Продолжить загрузку' : 'Обновить сейчас'}</Button></div>
     </div>}
     {(error || status?.error) && <p role="alert" className="text-danger">{error || status?.error}</p>}

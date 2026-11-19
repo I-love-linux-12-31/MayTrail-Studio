@@ -9,6 +9,7 @@ export interface District {
 
 export interface OsmDownloadStatus {
   running: boolean
+  requestingDistrict: boolean
   retrying: boolean
   completed: number
   total: number

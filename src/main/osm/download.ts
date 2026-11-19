@@ -2,7 +2,7 @@ import { net } from 'electron'
 import { isPosition, type Position, type Surface } from '@shared/model'
 import type { District, OsmDownloadStatus } from '@shared/osm'
 import { openDatabase } from '../database'
-import { getOsmMeta, getSettings, replaceOsmWays, updateSettings, type OsmWayInput } from '../repository'
+import { bboxOf, getOsmMeta, getSettings, replaceOsmWays, updateSettings, type OsmWayInput } from '../repository'
 
 function validateDistrict(value: unknown): District {
   if (!value || typeof value !== 'object') throw new Error('Укажите границы района')
@@ -14,16 +14,42 @@ function validateDistrict(value: unknown): District {
   return { minLat, minLng, maxLat, maxLng }
 }
 
-function cells(d: District): string[] {
+interface Part extends District { id: number }
+
+function cells(d: District): Part[] {
   const rows = Math.ceil((d.maxLat - d.minLat) / 0.2)
-  const cols = Math.ceil((d.maxLng - d.minLng) / 0.25)
+  let cols = Math.ceil((d.maxLng - d.minLng) / 0.25)
+  // Раньше такой район был одной ячейкой с номером 0. Оставляем этот номер
+  // за старой полной копией, чтобы после обновления не запрашивать её повторно.
+  const singleLegacyCell = rows === 1 && cols === 1
+  if (singleLegacyCell) cols = 2
   const lat = (i: number) => d.minLat + (d.maxLat - d.minLat) * i / rows
   const lng = (i: number) => d.minLng + (d.maxLng - d.minLng) * i / cols
-  const result: string[] = []
+  const result: Part[] = []
   for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) result.push([lat(row), lng(col), lat(row + 1), lng(col + 1)].join(','))
+    for (let col = 0; col < cols; col++) {
+      result.push({ id: (singleLegacyCell ? 1 : 0) + row * cols + col, minLat: lat(row), minLng: lng(col), maxLat: lat(row + 1), maxLng: lng(col + 1) })
+    }
   }
   return result
+}
+
+// Границы ячеек и их номера совпадают с предыдущими версиями загрузчика.
+function pendingBatches(district: District, completed: Set<number>): Part[][] {
+  const batches: Part[][] = []
+  const parts = cells(district)
+  if (parts[0].id === 1 && completed.has(0)) return batches
+  for (const part of parts) {
+    if (completed.has(part.id)) continue
+    const batch = batches.at(-1)
+    const previous = batch?.at(-1)
+    if (batch && batch.length < 4 && previous?.minLat === part.minLat && previous.maxLng === part.minLng) {
+      batch.push(part)
+    } else {
+      batches.push([part])
+    }
+  }
+  return batches
 }
 
 function surfaceOf(tags: Record<string, string>): Surface {
@@ -59,8 +85,8 @@ function requestBody(url: string, signal: AbortSignal): Promise<string> {
     request.on('response', response => {
       if (response.statusCode !== 200) {
         const message = `HTTP ${response.statusCode}`
-        const permanent = [400, 413].includes(response.statusCode)
-        fail(permanent ? new QueryError(message) : new Error(message))
+        if (response.statusCode === 413) fail(new AreaTooLarge(message))
+        else fail(response.statusCode === 400 ? new QueryError(message) : new Error(message))
         request.abort()
         return
       }
@@ -68,7 +94,7 @@ function requestBody(url: string, signal: AbortSignal): Promise<string> {
       let bytes = 0
       response.on('data', (part: Buffer) => {
         bytes += part.length
-        if (bytes > 64 * 1024 * 1024) { fail(new QueryError('Слишком большой ответ OSM. Уменьшите район')); request.abort(); return }
+        if (bytes > 64 * 1024 * 1024) { fail(new AreaTooLarge('Слишком большой ответ OSM. Уменьшите район')); request.abort(); return }
         chunks.push(part)
       })
       response.on('aborted', () => fail(new Error('Соединение прервано')))
@@ -83,17 +109,18 @@ function requestBody(url: string, signal: AbortSignal): Promise<string> {
 }
 
 class QueryError extends Error {}
+class AreaTooLarge extends QueryError {}
 
 export class OverpassUnavailable extends Error {}
 
-function waitForRetry(signal: AbortSignal): Promise<void> {
+function waitForRetry(signal: AbortSignal, delayMs = 30_000): Promise<void> {
   return new Promise(resolve => {
     function finish() {
       clearTimeout(timer)
       signal.removeEventListener('abort', finish)
       resolve()
     }
-    const timer = setTimeout(finish, 30_000)
+    const timer = setTimeout(finish, delayMs)
     signal.addEventListener('abort', finish, { once: true })
     if (signal.aborted) finish()
   })
@@ -132,6 +159,7 @@ export function createOverpassFetcher(read = requestBody) {
 let controller: AbortController | null = null
 let error: string | null = null
 let retrying = false
+let requestingDistrict = false
 
 export function osmStatus(): OsmDownloadStatus {
   const db = openDatabase()
@@ -140,7 +168,7 @@ export function osmStatus(): OsmDownloadStatus {
   const { updatedAt } = getOsmMeta()
   const stored = db.prepare('SELECT district FROM osm_meta WHERE id=1').pluck().get() as string | null
   const completed = db.prepare('SELECT count(*) FROM osm_download_part WHERE district=?').pluck().get(JSON.stringify(district)) as number
-  return { running: controller !== null, retrying, completed, total: cells(district).length, error, updatedAt,
+  return { running: controller !== null, requestingDistrict, retrying, completed, total: cells(district).length, error, updatedAt,
     district, loadedDistrict: stored ? JSON.parse(stored) : null }
 }
 
@@ -159,33 +187,85 @@ export function startOsmDownload(input: unknown, fetchWays = createOverpassFetch
   controller = job
   error = null
   async function run() {
-    const areas = cells(district)
-    for (const [index, bounds] of areas.entries()) {
-      if (db.prepare('SELECT 1 FROM osm_download_part WHERE part=?').get(index)) continue
-      let ways: OsmWayInput[]
+    const completed = db.prepare('SELECT part FROM osm_download_part WHERE district=?').pluck().all(key) as number[]
+    const publish = db.transaction((ways: OsmWayInput[]) => {
+      replaceOsmWays(ways)
+      db.prepare('UPDATE osm_meta SET district=? WHERE id=1').run(key)
+      db.prepare('DELETE FROM osm_download_part WHERE district=?').run(key)
+    })
+    let batches = pendingBatches(district, new Set(completed))
+    if (completed.length === 0) {
+      requestingDistrict = true
+      let ways: OsmWayInput[] | undefined
       try {
+        const bounds = [district.minLat, district.minLng, district.maxLat, district.maxLng].join(',')
         ways = await fetchWays(bounds, job.signal)
       } catch (reason) {
-        if (!(reason instanceof OverpassUnavailable) || job.signal.aborted) throw reason
-        retrying = true
-        await pause(job.signal)
-        retrying = false
         if (job.signal.aborted) return
-        ways = await fetchWays(bounds, job.signal)
+        if (!(reason instanceof OverpassUnavailable || reason instanceof AreaTooLarge)) throw reason
+      } finally {
+        requestingDistrict = false
       }
       if (job.signal.aborted) return
-      db.prepare('INSERT INTO osm_download_part VALUES (?, ?, ?)').run(key, index, JSON.stringify(ways))
+      if (ways) {
+        publish(ways)
+        return
+      }
+      // В узком районе одна группа может покрывать весь исходный запрос.
+      if (batches.length === 1) {
+        const [row] = batches
+        const middle = Math.ceil(row.length / 2)
+        batches = [row.slice(0, middle), row.slice(middle)]
+      }
+    }
+    const insert = db.prepare('INSERT INTO osm_download_part (district, part, ways) VALUES (?, ?, ?)')
+    const save = db.transaction((batch: Part[], ways: OsmWayInput[]) => {
+      const indexed = ways.map(way => ({ way, box: bboxOf(way.geometry) }))
+      for (const part of batch) {
+        const matches = indexed.filter(({box}) => box.maxLat >= part.minLat && box.minLat <= part.maxLat &&
+          box.maxLng >= part.minLng && box.minLng <= part.maxLng)
+        insert.run(key, part.id, JSON.stringify(matches.map(item => item.way)))
+      }
+    })
+    async function downloadBatch(batch: Part[]): Promise<void> {
+      const first = batch[0], last = batch[batch.length - 1]
+      const bounds = [first.minLat, first.minLng, last.maxLat, last.maxLng].join(',')
+      for (let attempt = 0; !job.signal.aborted; attempt++) {
+        try {
+          const ways = await fetchWays(bounds, job.signal)
+          if (!job.signal.aborted) save(batch, ways)
+          return
+        } catch (reason) {
+          if (job.signal.aborted) return
+          const temporary = reason instanceof OverpassUnavailable
+          if (!temporary && !(reason instanceof AreaTooLarge)) throw reason
+          if (temporary) {
+            if (attempt === 2) throw reason
+            retrying = true
+            await pause(job.signal, 30_000 * (attempt + 1))
+            retrying = false
+            if (job.signal.aborted) return
+          }
+          if (batch.length > 1) {
+            const middle = Math.ceil(batch.length / 2)
+            await downloadBatch(batch.slice(0, middle))
+            await downloadBatch(batch.slice(middle))
+            return
+          }
+          if (!temporary) throw reason
+        }
+      }
+    }
+    for (const batch of batches) {
+      await downloadBatch(batch)
+      if (job.signal.aborted) return
     }
     // Один путь может пересекать несколько частей района. Публикуем целый снимок.
     const ways = new Map<string, OsmWayInput>()
-    for (const row of db.prepare('SELECT ways FROM osm_download_part ORDER BY part').iterate() as Iterable<{ways: string}>) {
+    for (const row of db.prepare('SELECT ways FROM osm_download_part WHERE district=? ORDER BY part').iterate(key) as Iterable<{ways: string}>) {
       for (const way of JSON.parse(row.ways) as OsmWayInput[]) ways.set(way.osmId, way)
     }
-    db.transaction(() => {
-      replaceOsmWays([...ways.values()])
-      db.prepare('UPDATE osm_meta SET district=? WHERE id=1').run(key)
-      db.prepare('DELETE FROM osm_download_part').run()
-    })()
+    publish([...ways.values()])
   }
   void run().catch(reason => { if (!job.signal.aborted) error = reason instanceof Error ? reason.message : String(reason) })
     .finally(() => { retrying = false; controller = null })

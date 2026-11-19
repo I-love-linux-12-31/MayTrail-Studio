@@ -18,7 +18,7 @@ async function idle() {
 }
 export async function testOsm() {
   const road = way('1', [60,56.00008],[60.001,56.00012],[60.002,56.00008])
-  const area = { minLat: 56, minLng: 60, maxLat: 56.01, maxLng: 60.30 }
+  const area = { minLat: 56, minLng: 60, maxLat: 56.30, maxLng: 60.01 }
   assert.throws(() => parseWays('{"remark":"timeout","elements":[]}'))
   const hosts: string[] = []
   const fetch = createOverpassFetcher(async url => {
@@ -46,7 +46,9 @@ export async function testOsm() {
     error instanceof OverpassUnavailable && error.message.includes(hosts[0]) && error.message.includes(hosts[1]))
   let received = 0
   startOsmDownload(area, async () => {
-    if (++received === 2) throw new Error('обрыв')
+    received++
+    if (received === 1) throw new OverpassUnavailable('HTTP 504')
+    if (received === 3) throw new Error('обрыв')
     return [road]
   })
   await idle()
@@ -66,6 +68,77 @@ export async function testOsm() {
   assert.equal(retries, 2)
   assert.deepEqual(osmStatus().loadedDistrict, area)
   assert.equal(openDatabase().prepare('SELECT COUNT(*) FROM osm_way').pluck().get(), 1)
+  // Старые номера ячеек: три сохранены, а между ними и после них есть пробелы.
+  const district = { minLat: 56, minLng: 60, maxLat: 56.4, maxLng: 61 }
+  const db = openDatabase()
+  const checkpoint = db.prepare('INSERT INTO osm_download_part (district, part, ways) VALUES (?, ?, ?)')
+  for (const part of [0, 2, 4]) checkpoint.run(JSON.stringify(district), part, '[]')
+  const queries: string[] = []
+  startOsmDownload(district, async bounds => {
+    queries.push(bounds)
+    return []
+  })
+  await idle()
+  assert.deepEqual(queries, ['56,60.25,56.2,60.5', '56,60.75,56.2,61', '56.2,60.25,56.4,61'])
+
+  const ekb = { minLat: 56.37, minLng: 60.14, maxLat: 57.06, maxLng: 61.12 }
+  const whole: string[] = []
+  const ekbRoad = way('10', [60.2, 56.38], [60.21, 56.39])
+  const started = startOsmDownload(ekb, async bounds => { whole.push(bounds); return [ekbRoad] })
+  assert.equal(started.requestingDistrict, true)
+  await idle()
+  assert.deepEqual(whole, ['56.37,60.14,57.06,61.12'])
+  assert.deepEqual(osmStatus().loadedDistrict, ekb)
+  assert.equal(osmStatus().requestingDistrict, false)
+  assert.equal(db.prepare('SELECT osm_id FROM osm_way').pluck().get(), '10')
+
+  for (let part = 0; part < 10; part++) {
+    checkpoint.run(JSON.stringify(ekb), part, JSON.stringify(part === 0 ? [ekbRoad] : []))
+  }
+  const remaining: number[][] = []
+  const resumed = startOsmDownload(ekb, async bounds => { remaining.push(bounds.split(',').map(Number)); return [] })
+  assert.equal(resumed.requestingDistrict, false)
+  assert.equal(resumed.completed, 10)
+  assert.equal(resumed.total, 16)
+  await idle()
+  assert.deepEqual(remaining.map(box => box.map(n => Number(n.toFixed(5)))), [
+    [56.715, 60.63, 56.8875, 61.12], [56.8875, 60.14, 57.06, 61.12]
+  ])
+  assert.equal(osmStatus().completed, 0)
+  assert.equal(db.prepare('SELECT osm_id FROM osm_way').pluck().get(), '10')
+
+  const small = { minLat: 56, minLng: 60, maxLat: 56.1, maxLng: 60.2 }
+  const smallQueries: string[] = []
+  startOsmDownload(small, async bounds => {
+    smallQueries.push(bounds)
+    if (smallQueries.length === 1) throw new OverpassUnavailable('HTTP 504')
+    return []
+  })
+  await idle()
+  assert.deepEqual(smallQueries, ['56,60,56.1,60.2', '56,60,56.1,60.1', '56,60.1,56.1,60.2'])
+  checkpoint.run(JSON.stringify(small), 0, JSON.stringify([road]))
+  let legacyRequests = 0
+  startOsmDownload(small, async () => { legacyRequests++; return [] })
+  await idle()
+  assert.equal(legacyRequests, 0)
+  assert.equal(db.prepare('SELECT osm_id FROM osm_way').pluck().get(), '1')
+
+  const row = { minLat: 56, minLng: 60, maxLat: 56.1, maxLng: 61 }
+  const calls: string[] = []
+  startOsmDownload(row, async bounds => {
+    calls.push(bounds)
+    if (calls.length === 1) throw new OverpassUnavailable('HTTP 504')
+    if (calls.length === 3) throw new Error('обрыв')
+    return [road]
+  }, async () => {})
+  await idle()
+  assert.equal(osmStatus().completed, 2)
+  assert.deepEqual(osmStatus().loadedDistrict, small)
+  startOsmDownload(row, async bounds => { calls.push(bounds); return [] })
+  await idle()
+  assert.deepEqual(calls, ['56,60,56.1,61', '56,60,56.1,60.5', '56,60.5,56.1,61', '56,60.5,56.1,61'])
+  assert.deepEqual(osmStatus().loadedDistrict, row)
+  assert.equal(db.prepare('SELECT count(*) FROM osm_way').pluck().get(), 1)
   const id = createEmptyRoute({name:'Дорога', year:2027, doNotSnap:false})
   drawRouteLine({ routeId:id, existingVariantCount:0, points:[[60,56],[60.002,56]] })
   const initial = openRouteEditor(id)
