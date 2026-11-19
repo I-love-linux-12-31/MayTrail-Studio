@@ -151,17 +151,18 @@ function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
   throw new Error('Граница совпадения вне участка')
 }
 
+export function detachFromOsmWay(segment: Segment): Segment {
+  for (const fragment of listSurfacesBySegment(segment.id)) {
+    if (fragment.source === 'osm') deleteSurface(fragment.id)
+  }
+  return updateSegment(segment.id, { state: 'not_snapped', osmWayId: null })!
+}
+
 export function applySnap(original: Segment, owners: Variant[], requested: unknown): void {
   const osmId = requested && typeof requested === 'object' && 'osmId' in requested ? requested.osmId : null
   const candidate = typeof osmId === 'string' ? findSnap(original.id, osmId)[0] : undefined
   if (!candidate || JSON.stringify(candidate) !== JSON.stringify(requested)) throw new Error('Предложение изменилось. Выполните поиск ещё раз')
-  let segment = original
-  if (candidate.partial) {
-    segment = updateSegment(segment.id, { state: 'not_snapped', osmWayId: null })!
-    for (const fragment of listSurfacesBySegment(segment.id)) {
-      if (fragment.source === 'osm') deleteSurface(fragment.id)
-    }
-  }
+  let segment = candidate.partial ? detachFromOsmWay(original) : original
   if (candidate.toM < polylineLengthM(original.geometry.coordinates) - 1e-6) {
     splitAt(segment, owners, candidate.toM)
     segment = getSegment(segment.id)!

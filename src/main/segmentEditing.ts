@@ -6,7 +6,7 @@ import {
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
-import { applySnap } from './osm/snapping'
+import { applySnap, detachFromOsmWay } from './osm/snapping'
 import { editSurface, resetOsmSurface } from './surfaceEditing'
 import { splitSegment } from './routeTopology'
 
@@ -68,9 +68,14 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     }
     const lengthM = polylineLengthM(points)
     if (!lengthM) throw new Error('Длина участка должна быть больше нуля')
+    let state = segment.state
+    if (request.kind === 'remove' && (state === 'snapped' || state === 'snap_outdated' || segment.osmWayId != null)) {
+      state = detachFromOsmWay(segment).state
+    } else if (state === 'snapped') {
+      state = 'snap_outdated'
+    }
     updateSegment(segment.id, {
-      geometry: { type: 'LineString', coordinates: points }, lengthM,
-      state: segment.state === 'snapped' ? 'snap_outdated' : segment.state
+      geometry: { type: 'LineString', coordinates: points }, lengthM, state
     })
   })
 }
