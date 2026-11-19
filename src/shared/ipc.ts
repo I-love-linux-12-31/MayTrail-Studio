@@ -5,6 +5,7 @@ import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
   Node,
+  Position,
   Route,
   Segment,
   SegmentSurface,
@@ -23,6 +24,8 @@ export const IpcChannel = {
   AuthChangePassword: 'auth:change-password',
   GpxPickFiles: 'gpx:pick-files',
   GpxImportFiles: 'gpx:import-files',
+  RoutesCreate: 'routes:create',
+  RoutesDrawLine: 'routes:draw-line',
   RoutesList: 'routes:list',
   RoutesOverview: 'routes:overview',
   RoutesDetails: 'routes:details',
@@ -123,6 +126,18 @@ export interface VariantDetails extends Variant {
   segmentIds: number[]
 }
 
+export interface NewRouteRequest {
+  name: string
+  year: number
+  doNotSnap: boolean
+}
+
+export interface DrawLineRequest {
+  routeId: number
+  existingVariantCount: number
+  points: Position[]
+}
+
 /** Полная структура маршрута для редактора: узлы, участки, варианты. */
 export interface RouteDetails {
   route: Route
@@ -215,6 +230,8 @@ export interface MayTrailApi {
   pickGpxFiles(): Promise<GpxPickedFile[] | null>
   /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
   importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
+  createEmptyRoute(request: NewRouteRequest): Promise<number>
+  drawRouteLine(request: DrawLineRequest): Promise<RouteDetails>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
   listRoutes(): Promise<Route[]>
   /** Сводка всех маршрутов (варианты, длины) — для списка и архива по годам. */

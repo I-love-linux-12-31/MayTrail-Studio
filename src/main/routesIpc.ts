@@ -14,6 +14,7 @@ import { handleProtected } from './auth/guard'
 import { buildGpx } from './gpx/exportGpx'
 import { buildKml } from './kml/exportKml'
 import { createKmz } from './kml/kmz'
+import { createEmptyRoute, drawRouteLine } from './routeDrawing'
 import { getRouteDetails, getRouteSummaries } from './routeOverview'
 
 // IPC списка маршрутов и экспорта (ФТ-09 показ архива, ФТ-11). Renderer
@@ -29,6 +30,9 @@ interface RouteGeometry {
 }
 
 export function registerRoutesIpc(): void {
+  handleProtected(IpcChannel.RoutesCreate, (_event, request) => createEmptyRoute(request))
+  handleProtected(IpcChannel.RoutesDrawLine, (_event, request) => drawRouteLine(request))
+
   handleProtected(IpcChannel.RoutesList, (): Route[] => listRoutes(true))
 
   handleProtected(IpcChannel.RoutesOverview, (): RouteSummary[] => getRouteSummaries())

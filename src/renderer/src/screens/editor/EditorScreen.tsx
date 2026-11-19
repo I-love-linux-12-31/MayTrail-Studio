@@ -8,7 +8,7 @@ import { MapView } from '../../components/MapView'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Toggle } from '../../components/ui'
-import { describeError, formatDuration } from '../../lib/format'
+import { describeError, formatDuration, variantLetter } from '../../lib/format'
 import {
   LINE_COLORS,
   SURFACE_TITLE,
@@ -22,6 +22,7 @@ import { useOnline } from '../../lib/useOnline'
 import { useRouteExport } from '../routes/useRouteExport'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
+import { LineDrawing } from './LineDrawing'
 import { EditorSidebar } from './EditorSidebar'
 import { ExportDialog } from './ExportDialog'
 import { BASEMAP_SHORT, LayerPanel } from './LayerPanel'
@@ -60,6 +61,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [rightPanel, setRightPanel] = useState<RightPanel>(null)
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
+  const [savingLine, setSavingLine] = useState(false)
   const [brightness, setBrightness] = useState(1)
   const [showHiddenDashed, setShowHiddenDashed] = useState(true)
   const [archiveTrack, setArchiveTrack] = useState<{ id: number; geometry: LineGeometry | null } | null>(null)
@@ -294,7 +296,30 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }
 
+  const finishLine = useCallback((saved: RouteDetails) => {
+    setDetails(saved)
+    setActiveVariantId(saved.variants[saved.variants.length - 1].id)
+    setSelectedSegmentId(null)
+    setTool('select')
+    toasts.show({ kind: 'success', text: 'Сохранено' })
+  }, [toasts])
+
+  function chooseTool(next: ToolId): void {
+    if (savingLine || dialog !== null) return
+    if (next === 'line') {
+      if (!details) return
+      if (details.route.isArchive) {
+        toasts.show({ text: 'Для рисования откройте рабочий маршрут' })
+        return
+      }
+      setRightPanel(null)
+      setLayersOpen(false)
+    }
+    setTool(next)
+  }
+
   function onMapClick(): void {
+    if (tool === 'line') return
     if (tool !== 'select') {
       toasts.notImplemented(TOOLS[tool].label)
       return
@@ -333,8 +358,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         dimTiles={basemap.dimTiles}
         onMapClick={onMapClick}
       >
+        {tool === 'line' && details !== null && (
+          <LineDrawing
+            routeId={routeId}
+            existingVariantCount={details.variants.length}
+            speed={speedsOf(settings).unknown}
+            onSaving={setSavingLine}
+            onSaved={finishLine}
+          />
+        )}
         {details !== null && (
           <RouteLayers
+            interactive={tool !== 'line'}
             details={details}
             variants={variantLayers}
             activeVariantId={activeVariantId}
@@ -367,10 +402,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           online={online}
           onBack={() => workspace.navigate({ name: 'routes' })}
           onRouteMenu={element => menu.openBelow(element, routeMenu())}
-          onAddVariant={() => {
-            setTool('line')
-            toasts.notImplemented('Новый вариант')
-          }}
+          onAddVariant={() => chooseTool('line')}
           onActivateVariant={setActiveVariantId}
           onToggleVariant={toggleHidden}
           onVariantMenu={(variantId, x, y) => menu.openAt(x, y, variantMenu(variantId))}
@@ -383,7 +415,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           <MapToolbar
             tools={EDITOR_TOOLS}
             active={tool}
-            onSelect={setTool}
+            onSelect={chooseTool}
             onUndo={() => toasts.notImplemented('Отмена действия')}
             onRedo={() => toasts.notImplemented('Повтор действия')}
             canUndo={false}
@@ -481,9 +513,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             <div className="tool-hint floating">
               <Icon name={TOOLS[tool].icon} size={15} />
               <strong>
-                {tool === 'line' ? `Вариант ${active?.letter ?? 'A'} · рисование` : TOOLS[tool].label}
+                {tool === 'line' ? `Вариант ${variantLetter(details?.variants.length ?? 0)} · рисование` : TOOLS[tool].label}
               </strong>
-              <span className="muted">{TOOLS[tool].hint}</span>
+              <span className="muted">{savingLine ? 'Сохранение…' : TOOLS[tool].hint}</span>
               {tool === 'line' && (
                 <span className="tool-hint__extra">
                   Прилипать к тропам

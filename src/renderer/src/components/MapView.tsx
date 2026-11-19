@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import * as L from 'leaflet'
 import type { TileLayer } from '@shared/model'
 import { TILE_LAYER_DEFS, tileLayerDef } from '@shared/tileLayers'
@@ -89,9 +89,9 @@ export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = 
     }
   }, [activeDef.projection])
 
-  function isCurrent(instance: L.Map | null): instance is L.Map {
+  const isCurrent = useCallback((instance: L.Map | null): instance is L.Map => {
     return instance !== null && mapRef.current === instance
-  }
+  }, [])
 
   // Подложка: все тайлы идут через IPC из кэша или сети основного процесса.
   useEffect(() => {

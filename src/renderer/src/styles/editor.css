@@ -1028,3 +1028,8 @@
 .editor-sidebar__totals .side-panel__actions .btn {
   flex: 1;
 }
+
+.map-view__canvas--drawing,
+.map-view__canvas--drawing.leaflet-grab {
+  cursor: crosshair;
+}

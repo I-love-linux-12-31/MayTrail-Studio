@@ -13,6 +13,8 @@ const api: MayTrailApi = {
     ipcRenderer.invoke(IpcChannel.AuthChangePassword, { currentPassword, newPassword }),
   pickGpxFiles: () => ipcRenderer.invoke(IpcChannel.GpxPickFiles),
   importGpxFiles: (paths, year) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year }),
+  createEmptyRoute: request => ipcRenderer.invoke(IpcChannel.RoutesCreate, request),
+  drawRouteLine: request => ipcRenderer.invoke(IpcChannel.RoutesDrawLine, request),
   listRoutes: () => ipcRenderer.invoke(IpcChannel.RoutesList),
   getRoutesOverview: () => ipcRenderer.invoke(IpcChannel.RoutesOverview),
   getRouteDetails: routeId => ipcRenderer.invoke(IpcChannel.RoutesDetails, { routeId }),

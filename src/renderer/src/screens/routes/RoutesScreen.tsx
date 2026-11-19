@@ -173,7 +173,7 @@ export function RoutesScreen() {
       </div>
 
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
-      {dialog === 'new' && <NewRouteDialog onClose={() => setDialog(null)} />}
+      {dialog === 'new' && <NewRouteDialog onCreated={openEditor} onClose={() => setDialog(null)} />}
       {dialog === 'import' && (
         <GpxImportDialog
           onClose={imported => {

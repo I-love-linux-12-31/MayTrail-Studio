@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { closeDatabase } from '../src/main/database'
+import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
+import { getRouteDetails } from '../src/main/routeOverview'
+import { closeDatabase, openDatabase } from '../src/main/database'
 import {
   createNode,
   createRoute,
@@ -111,7 +113,41 @@ function testMoveSharedNode(): void {
   )
 }
 
+function testFirstLine(): void {
+  const routeId = createEmptyRoute({ name: ' Первая линия ', year: 2028, doNotSnap: true })
+  const points: Position[] = [[60.60, 56.84], [60.61, 56.85], [60.62, 56.84]]
+  const request = { routeId, existingVariantCount: 0, points }
+  const empty = getRouteDetails(routeId)
+  assert.equal(empty.route.name, 'Первая линия')
+  assert.equal(empty.route.year, 2028)
+  assert.equal(empty.variants.length, 0)
+  assert.throws(() => drawRouteLine({ ...request, points: [points[0]] }))
+
+  const db = openDatabase()
+  db.exec("CREATE TEMP TRIGGER fail_link BEFORE INSERT ON variant_segment BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+  assert.throws(() => drawRouteLine(request), /test rollback/)
+  assert.deepEqual(getRouteDetails(routeId), empty)
+  db.exec('DROP TRIGGER fail_link')
+
+  const saved = drawRouteLine(request)
+  assert.throws(() => drawRouteLine(request), /Список вариантов изменился/)
+  closeDatabase()
+  assert.deepEqual(getRouteDetails(routeId), saved)
+  assert.equal(saved.variants.length, 1)
+  assert.equal(saved.variants[0].status, 'draft')
+  assert.equal(saved.segments.length, 1)
+  const segment = saved.segments[0]
+  assert.deepEqual(saved.variants[0].segmentIds, [segment.id])
+  assert.deepEqual(segment.geometry.coordinates, points)
+  assert.equal(segment.doNotSnap, true)
+  assert.ok(segment.lengthM > 0)
+  assert.deepEqual(saved.nodes.map(node => [node.lng, node.lat]), [points[0], points[2]])
+  assert.deepEqual([segment.startNodeId, segment.endNodeId], saved.nodes.map(node => node.id))
+}
+
 try {
+  withTestDatabase(testFirstLine)
+  console.log('OK: первая линия записывается целиком и сохраняется после открытия базы')
   withTestDatabase(testSharedSegment)
   console.log('OK: правка общего участка сохраняется в обоих вариантах')
   withTestDatabase(testMoveSharedNode)

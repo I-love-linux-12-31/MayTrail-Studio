@@ -1,6 +1,5 @@
 // Чтение маршрутов для экранов интерфейса: сводка для списка и архива по годам
-// (экран «Маршруты») и полная структура маршрута для редактора. Только чтение:
-// правка маршрутов в интерфейсе ещё не реализована.
+// (экран «Маршруты») и полная структура маршрута для редактора.
 
 import type { RouteDetails, RouteSummary, SegmentDetails, VariantSummary } from '@shared/ipc'
 import type { Route, Segment, SegmentSurface } from '@shared/model'

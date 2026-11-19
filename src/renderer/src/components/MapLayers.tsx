@@ -16,6 +16,7 @@ export interface VariantLayer {
 }
 
 interface RouteLayersProps {
+  interactive?: boolean
   details: RouteDetails
   variants: VariantLayer[]
   activeVariantId: number | null
@@ -45,6 +46,7 @@ function stateMarkHtml(svg: string): string {
 }
 
 export function RouteLayers({
+  interactive = true,
   details,
   variants,
   activeVariantId,
@@ -70,6 +72,7 @@ export function RouteLayers({
       const dash = segment.state === 'not_matched' ? '2 7' : options.dashArray
       L.polyline(latlngs, { color, weight: options.weight, opacity: options.opacity, dashArray: dash, interactive: false }).addTo(group)
       // Невидимая широкая линия — чтобы по участку было легко попасть мышью.
+      if (!interactive) return
       const hit = L.polyline(latlngs, { color, weight: 14, opacity: 0, interactive: true })
       hit.on('click', event => {
         L.DomEvent.stopPropagation(event)
@@ -148,7 +151,7 @@ export function RouteLayers({
     return () => {
       group.remove()
     }
-  }, [map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
 
   return null
 }
