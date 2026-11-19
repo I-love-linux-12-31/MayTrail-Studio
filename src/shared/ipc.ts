@@ -26,6 +26,9 @@ export const IpcChannel = {
   GpxImportFiles: 'gpx:import-files',
   RoutesOpenEditor: 'routes:open-editor',
   RoutesEditSegment: 'routes:edit-segment',
+  RoutesManage: 'routes:manage',
+  RoutesVariant: 'routes:variant',
+  RoutesMoveNode: 'routes:move-node',
   RoutesHistory: 'routes:history',
   RoutesCreate: 'routes:create',
   RoutesDrawLine: 'routes:draw-line',
@@ -129,13 +132,25 @@ export interface VariantDetails extends Variant {
   segmentIds: number[]
 }
 
+export type VariantAction =
+  | { kind: 'rename'; name: string }
+  | { kind: 'duplicate' | 'archive' | 'delete' }
+
+export type RouteAction = { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
+
+export type BranchAnchor =
+  | { variantId: number; nodeId: number; index: number }
+  | { variantId: number; segmentId: number; edgeIndex: number; expected: Position[] }
+
 export interface NewRouteRequest {
+  copyFrom?: number
   name: string
   year: number
   doNotSnap: boolean
 }
 
 export interface DrawLineRequest {
+  branch?: BranchAnchor
   routeId: number
   existingVariantCount: number
   points: Position[]
@@ -154,7 +169,7 @@ export interface EditorDetails extends RouteDetails {
 }
 
 export type SegmentEdit =
-  | { kind: 'insert' | 'move'; index: number; point: Position }
+  | { kind: 'insert' | 'move' | 'split'; index: number; point: Position }
   | { kind: 'remove'; index: number }
   | { kind: 'deleteSegment' }
 
@@ -252,6 +267,9 @@ export interface MayTrailApi {
   createEmptyRoute(request: NewRouteRequest): Promise<number>
   drawRouteLine(request: DrawLineRequest): Promise<EditorDetails>
   openRouteEditor(routeId: number): Promise<EditorDetails>
+  manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
+  moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
+  manageRoute(routeId: number, action: RouteAction): Promise<void>
   editSegment(request: SegmentEditRequest): Promise<EditorDetails>
   replayRouteEdit(routeId: number, direction: 'undo' | 'redo', id: number): Promise<EditorDetails>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */

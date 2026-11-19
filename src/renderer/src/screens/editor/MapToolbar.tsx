@@ -15,7 +15,7 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
     hint: 'Щелчок — точка · двойной щелчок или Enter — завершить · Esc — отмена'
   },
   point: { icon: 'circleDot', label: 'Точка', key: 'P', hint: 'Щелчок по участку — вставить точку · Esc — отмена' },
-  node: { icon: 'gitFork', label: 'Узел', key: 'N', hint: 'Щелчок по участку — создать узел · Esc — отмена' },
+  node: { icon: 'gitFork', label: 'Узел', key: 'N', hint: 'Щелчок по линии или узлу — начать ответвление' },
   split: { icon: 'scissors', label: 'Разделить участок', key: 'S', hint: 'Щелчок по участку — разделить · Esc — отмена' },
   snap: {
     icon: 'magnet',
@@ -23,7 +23,7 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
     key: 'M',
     hint: 'Щелчок по участку — предложить привязку · геометрия не изменится без подтверждения'
   },
-  move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Тяните узел или трек · Shift — по оси · Esc — вернуть на место' }
+  move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Перетащите узел · Ctrl+Z — отменить сдвиг' }
 }
 
 interface MapToolbarProps {

@@ -6,6 +6,8 @@ import {
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
+import { splitSegment } from './routeTopology'
+
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
   return recordRouteEdit(routeId, () => {
     const route = getRoute(routeId)
@@ -33,6 +35,10 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     const index = request.index
     if (typeof index !== 'number' || !Number.isInteger(index) || index <= 0 || index >= points.length) {
       throw new Error('Выберите промежуточную точку или ребро линии')
+    }
+    if (request.kind === 'split' && isPosition(request.point)) {
+      splitSegment(segment, owners, index, request.point)
+      return
     }
     if (request.kind === 'insert' && isPosition(request.point)) {
       points.splice(index, 0, request.point)

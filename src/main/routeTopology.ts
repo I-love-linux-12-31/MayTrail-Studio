@@ -1,0 +1,96 @@
+import type { Position, Segment, Variant } from '@shared/model'
+import { isPosition } from '@shared/model'
+import { nodeConnections, variantNodeIds } from '@shared/variantPath'
+import { getRouteDetails } from './routeOverview'
+import {
+  createNode, createSegment, createSurface, deleteSurface, getSegment,
+  listSurfacesBySegment, listVariantSegments, moveNode, polylineLengthM, setVariantSegments, updateSegment, updateVariant
+} from './repository'
+
+function same(a: Position, b: Position): boolean {
+  return a[0] === b[0] && a[1] === b[1]
+}
+
+export function splitSegment(segment: Segment, owners: Variant[], index: number, point: Position) {
+  const points = segment.geometry.coordinates
+  const left = points.slice(0, index)
+  const right = points.slice(index)
+  if (!same(left[left.length - 1], point)) left.push(point)
+  if (!same(right[0], point)) right.unshift(point)
+  const leftM = polylineLengthM(left)
+  const rightM = polylineLengthM(right)
+  if (!leftM || !rightM) throw new Error('Выберите точку внутри участка')
+
+  const paths = owners.map(v => {
+    const ids = listVariantSegments(v.id).map(link => link.segmentId)
+    const i = ids.indexOf(segment.id)
+    const nodes = variantNodeIds(ids.map(id => getSegment(id)!))
+    return { variantId: v.id, ids, i, reversed: nodes[i] === segment.endNodeId && segment.startNodeId !== segment.endNodeId }
+  })
+  const node = createNode(segment.routeId, point[1], point[0])
+  updateSegment(segment.id, { endNodeId: node.id, geometry: { type: 'LineString', coordinates: left }, lengthM: leftM })
+  const tail = createSegment({
+    routeId: segment.routeId, startNodeId: node.id, endNodeId: segment.endNodeId,
+    geometry: { type: 'LineString', coordinates: right }, lengthM: rightM, state: segment.state, doNotSnap: segment.doNotSnap
+  })
+  for (const surface of listSurfacesBySegment(segment.id)) {
+    if (surface.toM <= leftM) continue
+    deleteSurface(surface.id)
+    if (surface.fromM < leftM) createSurface({ ...surface, toM: leftM })
+    createSurface({ ...surface, segmentId: tail.id, fromM: Math.max(0, surface.fromM - leftM), toM: surface.toM - leftM })
+  }
+  for (const path of paths) {
+    path.ids.splice(path.i, 1, ...(path.reversed ? [tail.id, segment.id] : [segment.id, tail.id]))
+    setVariantSegments(path.variantId, path.ids)
+  }
+  return node
+}
+
+/** Ответвление наследует ссылки на участки исходного варианта вплоть до выбранного узла. */
+export function branchPrefix(routeId: number, anchor: unknown, start: Position) {
+  const details = getRouteDetails(routeId)
+  if (!anchor || typeof anchor !== 'object') throw new Error('Не выбран узел ответвления')
+  const { variantId, nodeId, index } = anchor as Record<string, unknown>
+  const variant = details.variants.find(v => v.id === variantId)
+  if (!variant) throw new Error('Не найден исходный вариант')
+  if ('segmentId' in anchor) {
+    const { segmentId, edgeIndex, expected } = anchor as Record<string, unknown>
+    const segment = details.segments.find(s => s.id === segmentId)
+    const position = segment ? variant.segmentIds.indexOf(segment.id) : -1
+    if (!segment || position < 0 || JSON.stringify(segment.geometry.coordinates) !== JSON.stringify(expected)) {
+      throw new Error('Исходный участок изменился')
+    }
+    if (typeof edgeIndex !== 'number' || !Number.isInteger(edgeIndex) || edgeIndex < 1 || edgeIndex >= segment.geometry.coordinates.length) {
+      throw new Error('Выберите точку внутри участка')
+    }
+    const owners = details.variants.filter(v => v.segmentIds.includes(segment.id))
+    if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
+    const node = splitSegment(segment, owners, edgeIndex, start)
+    const prefix = listVariantSegments(variant.id).slice(0, position + 1).map(link => link.segmentId)
+    return { node, prefix }
+  }
+  const node = details.nodes.find(n => n.id === nodeId)
+  if (!node || typeof index !== 'number' || !Number.isInteger(index)) throw new Error('Не найден узел варианта')
+  const segments = new Map(details.segments.map(s => [s.id, s]))
+  const ids = variantNodeIds(variant.segmentIds.map(id => segments.get(id)!))
+  if (ids[index] !== node.id || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
+  return { node, prefix: variant.segmentIds.slice(0, index) }
+}
+
+export function moveEditorNode(routeId: number, req: Record<string, unknown>): void {
+  const details = getRouteDetails(routeId)
+  const node = details.nodes.find(n => n.id === req.nodeId)
+  if (!node || details.route.isArchive || !isPosition(req.from) || !isPosition(req.to)) throw new Error('Узел недоступен')
+  if (!same(req.from, [node.lng, node.lat])) throw new Error('Положение узла изменилось')
+  const { segments, variants } = nodeConnections(details, node.id)
+  if (variants.some(v => v.status === 'archived')) throw new Error('Узел входит в архивный вариант')
+  const approved = variants.find(v => v.status === 'approved')
+  if (req.confirmedVariantId !== approved?.id) {
+    throw new Error('Проверьте утверждённый вариант и подтвердите сдвиг узла')
+  }
+  if (approved) updateVariant(approved.id, { status: 'draft' })
+  moveNode(node.id, req.to[1], req.to[0])
+  for (const s of segments) {
+    if (s.state === 'snapped') updateSegment(s.id, { state: 'snap_outdated' })
+  }
+}

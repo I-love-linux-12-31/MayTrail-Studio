@@ -1,11 +1,16 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
-import type { EditorDetails } from '@shared/ipc'
+import type { Position } from '@shared/model'
+import type { BranchAnchor, EditorDetails } from '@shared/ipc'
 import { useMap } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
 import { describeError, formatDuration, formatKm } from '../../lib/format'
 
+export type BranchStart = BranchAnchor & { point: Position; label: string }
+
 interface LineDrawingProps {
+  starts: BranchStart[]
+  initialStart: BranchStart | null
   routeId: number
   existingVariantCount: number
   speed: number
@@ -17,9 +22,10 @@ interface LineDrawingProps {
 export function LineDrawing(props: LineDrawingProps) {
   const { map, isCurrent } = useMap()
   const toasts = useToasts()
-  const pointsRef = useRef<L.LatLng[]>([])
+  const pointsRef = useRef<L.LatLng[]>(props.initialStart ? [L.latLng(props.initialStart.point[1], props.initialStart.point[0])] : [])
+  const startRef = useRef(props.initialStart)
   const saving = useRef(false)
-  const { routeId, existingVariantCount, speed, onSaving, onSaved } = props
+  const { starts, routeId, existingVariantCount, speed, onSaving, onSaved } = props
 
   useEffect(() => {
     if (!isCurrent(map)) return
@@ -54,7 +60,15 @@ export function LineDrawing(props: LineDrawingProps) {
 
     function click(event: L.LeafletMouseEvent): void {
       if (saving.current || event.originalEvent.detail > 1) return
-      const point = event.latlng.wrap()
+      let point = event.latlng.wrap()
+      if (points.length === 0) {
+        const anchor = starts.find(s => event.layerPoint.distanceTo(map!.latLngToLayerPoint([s.point[1], s.point[0]])) <= 10)
+        if (anchor) {
+          startRef.current = anchor
+          point = L.latLng(anchor.point[1], anchor.point[0])
+          toasts.show({ text: `Ответвление от узла «${anchor.label}»` })
+        }
+      }
       const previous = points[points.length - 1]
       if (previous?.equals(point)) return
       if (previous) meters += previous.distanceTo(point)
@@ -75,7 +89,7 @@ export function LineDrawing(props: LineDrawingProps) {
       onSaving(true)
       try {
         const details = await window.maytrail.drawRouteLine({
-          routeId, existingVariantCount, points: points.map(({ lng, lat }) => [lng, lat])
+          routeId, existingVariantCount, branch: startRef.current ?? undefined, points: points.map(({ lng, lat }) => [lng, lat])
         })
         onSaved(details)
       } catch (reason) {
@@ -107,7 +121,7 @@ export function LineDrawing(props: LineDrawingProps) {
       group.remove()
       if (doubleZoom && canvas.classList.contains('leaflet-container')) map.doubleClickZoom.enable()
     }
-  }, [map, isCurrent, routeId, existingVariantCount, speed, onSaved, onSaving, toasts])
+  }, [map, isCurrent, starts, routeId, existingVariantCount, speed, onSaved, onSaving, toasts])
 
   return null
 }

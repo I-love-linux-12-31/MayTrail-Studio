@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Route } from '@shared/model'
 import { describeError } from '../../lib/format'
 import { Button, Modal, Toggle } from '../../components/ui'
 
@@ -10,21 +11,25 @@ const BASES: { id: RouteBase; title: string; hint: string }[] = [
   { id: 'archive', title: 'Из архивного трека', hint: 'Трек станет вариантом A; узлы расставите сами' }
 ]
 
-export function NewRouteDialog({ onCreated, onClose }: { onCreated: (id: number) => void; onClose: () => void }) {
+export function NewRouteDialog({ sources, initialSource, onCreated, onClose }: {
+  sources: Route[]; initialSource?: Route; onCreated: (id: number) => void; onClose: () => void
+}) {
   const nextYear = new Date().getFullYear() + 1
-  const [name, setName] = useState(`Майская прогулка ${nextYear}`)
-  const [year, setYear] = useState(String(nextYear))
+  const [name, setName] = useState(initialSource ? `${initialSource.name} (копия)` : `Майская прогулка ${nextYear}`)
+  const [year, setYear] = useState(String(initialSource?.year ?? nextYear))
+  const [base, setBase] = useState<RouteBase>(initialSource ? 'copy' : 'empty')
+  const [sourceId, setSourceId] = useState(initialSource?.id ?? sources[0]?.id)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [doNotSnap, setDoNotSnap] = useState(false)
+  const [doNotSnap, setDoNotSnap] = useState(initialSource?.doNotSnap ?? false)
 
-  const valid = name.trim() !== '' && Number(year) >= 1900 && Number(year) <= 2100
+  const valid = name.trim() !== '' && Number(year) >= 1900 && Number(year) <= 2100 && (base === 'empty' || sourceId !== undefined)
   async function submit(): Promise<void> {
     if (!valid || busy) return
     setBusy(true)
     setError(null)
     try {
-      const id = await window.maytrail.createEmptyRoute({ name, year: Number(year), doNotSnap })
+      const id = await window.maytrail.createEmptyRoute({ name, year: Number(year), doNotSnap, copyFrom: base === 'copy' ? sourceId : undefined })
       onCreated(id)
     } catch (reason) {
       setError(describeError(reason))
@@ -77,8 +82,8 @@ export function NewRouteDialog({ onCreated, onClose }: { onCreated: (id: number)
           <span className="field__label">Основа</span>
           <div className="choice-list" role="radiogroup" aria-label="Основа маршрута">
             {BASES.map(item => (
-              <label key={item.id} className={`choice${item.id === 'empty' ? ' choice--active' : ''}`}>
-                <input type="radio" name="route-base" checked={item.id === 'empty'} disabled={item.id !== 'empty'} readOnly />
+              <label key={item.id} className={`choice${item.id === base ? ' choice--active' : ''}`}>
+                <input type="radio" name="route-base" checked={item.id === base} disabled={item.id === 'archive' || (item.id === 'copy' && !sources.length)} onChange={() => { setBase(item.id); if (item.id === 'copy') setDoNotSnap(sources.find(r => r.id === sourceId)?.doNotSnap ?? false) }} />
                 <span>
                   <span className="choice__title">{item.title}</span>
                   <span className="choice__hint">{item.hint}</span>
@@ -87,6 +92,15 @@ export function NewRouteDialog({ onCreated, onClose }: { onCreated: (id: number)
             ))}
           </div>
         </div>
+        {base === 'copy' && <label className="field">Исходный маршрут
+          <select className="select" value={sourceId} onChange={event => {
+            const id = Number(event.target.value)
+            setSourceId(id)
+            setDoNotSnap(sources.find(r => r.id === id)?.doNotSnap ?? false)
+          }}>
+            {sources.map(r => <option key={r.id} value={r.id}>{r.name} · {r.year}</option>)}
+          </select>
+        </label>}
         <div className="setting-inline">
           <div>
             <div className="setting-inline__title">Не привязывать к тропам</div>

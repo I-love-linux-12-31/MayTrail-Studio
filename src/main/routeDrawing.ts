@@ -11,6 +11,8 @@ import {
   polylineLengthM,
   setVariantSegments
 } from './repository'
+import { branchPrefix } from './routeTopology'
+import { copyRouteContents } from './routeManagement'
 import { getRouteDetails } from './routeOverview'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -26,7 +28,12 @@ export function createEmptyRoute(request: unknown): number {
     throw new Error('Укажите год от 1900 до 2100')
   }
   if (typeof doNotSnap !== 'boolean') throw new Error('Не задан режим привязки')
-  return createRoute({ name: request.name.trim(), year, doNotSnap }).id
+  const name = request.name.trim()
+  return openDatabase().transaction(() => {
+    const route = createRoute({ name, year, doNotSnap })
+    if (request.copyFrom !== undefined) copyRouteContents(request.copyFrom, route.id)
+    return route.id
+  })()
 }
 
 /** Завершение рисования создаёт вариант целиком. До этого вся линия живёт на карте. */
@@ -50,7 +57,8 @@ export function drawRouteLine(request: unknown): RouteDetails {
     }
     const [lng, lat] = points[0]
     const [endLng, endLat] = points[points.length - 1]
-    const start = createNode(routeId, lat, lng)
+    const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0])
+    const start = branch?.node ?? createNode(routeId, lat, lng)
     const end = createNode(routeId, endLat, endLng)
     const segment = createSegment({
       routeId,
@@ -61,7 +69,7 @@ export function drawRouteLine(request: unknown): RouteDetails {
       doNotSnap: route.doNotSnap
     })
     const variant = createVariant({ routeId })
-    setVariantSegments(variant.id, [segment.id])
+    setVariantSegments(variant.id, [...(branch?.prefix ?? []), segment.id])
     db.prepare("UPDATE route SET updated_at = datetime('now') WHERE id = ?").run(routeId)
     return getRouteDetails(routeId)
   })()

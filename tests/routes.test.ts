@@ -1,3 +1,4 @@
+import { testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -213,6 +214,12 @@ function testDeleteSharedSegment(): void {
 }
 
 try {
+  withTestDatabase(testBranchFromLineAndApprovedMove)
+  console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
+  withTestDatabase(testForkAndCopy)
+  console.log('OK: развилка сохраняет общий участок, копия маршрута имеет независимую геометрию')
+  withTestDatabase(testSplitSharedReversed)
+  console.log('OK: разделение общего участка сохраняет направление, покрытие и историю')
   withTestDatabase(testGeometryHistory)
   console.log('OK: 20 шагов истории, повтор, откат ошибки и восстановление пространственного индекса')
   withTestDatabase(testDeleteSharedSegment)

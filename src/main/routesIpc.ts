@@ -15,6 +15,8 @@ import { buildGpx } from './gpx/exportGpx'
 import { buildKml } from './kml/exportKml'
 import { createKmz } from './kml/kmz'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from './routeHistory'
+import { manageRoute, manageVariant } from './routeManagement'
+import { moveEditorNode } from './routeTopology'
 import { editRouteSegment } from './segmentEditing'
 import { createEmptyRoute, drawRouteLine } from './routeDrawing'
 import { getRouteDetails, getRouteSummaries } from './routeOverview'
@@ -36,6 +38,16 @@ export function registerRoutesIpc(): void {
   handleProtected(IpcChannel.RoutesOpenEditor, (_event, request) => openRouteEditor(parseRouteId(request)))
   handleProtected(IpcChannel.RoutesDrawLine, (_event, request) =>
     recordRouteEdit(parseRouteId(request), () => drawRouteLine(request)))
+  handleProtected(IpcChannel.RoutesManage, (_event, request) =>
+    manageRoute(parseRouteId(request), request as Record<string, unknown>))
+  handleProtected(IpcChannel.RoutesVariant, (_event, request) => {
+    const routeId = parseRouteId(request)
+    return recordRouteEdit(routeId, () => manageVariant(routeId, request as Record<string, unknown>))
+  })
+  handleProtected(IpcChannel.RoutesMoveNode, (_event, request) => {
+    const routeId = parseRouteId(request)
+    return recordRouteEdit(routeId, () => moveEditorNode(routeId, request as Record<string, unknown>))
+  })
   handleProtected(IpcChannel.RoutesEditSegment, (_event, request) => {
     const routeId = parseRouteId(request)
     return editRouteSegment(routeId, request as Record<string, unknown>)

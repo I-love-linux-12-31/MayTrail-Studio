@@ -1,3 +1,4 @@
+import { variantNodeIds } from '@shared/variantPath'
 import type { AppSettings, RouteDetails, SegmentDetails, VariantDetails } from '@shared/ipc'
 import { SURFACES, type LineString, type Position, type Surface } from '@shared/model'
 import { variantLetter } from './format'
@@ -111,15 +112,7 @@ export function computeVariantStats(
     .filter((segment): segment is SegmentDetails => segment !== undefined)
 
   // Узлы по ходу варианта: участок может быть пройден в обратную сторону.
-  const nodeIds: number[] = []
-  for (const segment of ordered) {
-    const previous = nodeIds[nodeIds.length - 1]
-    if (previous === undefined) {
-      nodeIds.push(segment.startNodeId, segment.endNodeId)
-    } else {
-      nodeIds.push(previous === segment.endNodeId ? segment.startNodeId : segment.endNodeId)
-    }
-  }
+  const nodeIds = variantNodeIds(ordered)
   const nodeLabels = nodeIds.map((_, position) => labelForNode(position, nodeIds.length))
 
   const meters = emptyMeters()

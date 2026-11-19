@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LineString as LineGeometry, TileLayer } from '@shared/model'
+import { nodeConnections } from '@shared/variantPath'
+import type { LineString as LineGeometry, Position, TileLayer } from '@shared/model'
 import type { EditorDetails, RouteSummary, SegmentEdit } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
@@ -23,7 +24,9 @@ import { useRouteExport } from '../routes/useRouteExport'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
 import { VertexHandles } from './VertexHandles'
-import { LineDrawing } from './LineDrawing'
+import { ActionDialog } from '../../components/ActionDialog'
+import { MoveNodeDialog, type NodeMove } from './MoveNodeDialog'
+import { LineDrawing, type BranchStart } from './LineDrawing'
 import { EditorSidebar } from './EditorSidebar'
 import { ExportDialog } from './ExportDialog'
 import { BASEMAP_SHORT, LayerPanel } from './LayerPanel'
@@ -41,7 +44,9 @@ const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'sna
 
 type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab } | null
 
-type Dialog = { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
+type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: number; title: string }
+  | { kind: 'move'; move: NodeMove }
+  | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
 
 export function EditorScreen({ routeId }: { routeId: number }) {
   const workspace = useWorkspace()
@@ -61,6 +66,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const [rightPanel, setRightPanel] = useState<RightPanel>(null)
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
+  const [branchStart, setBranchStart] = useState<BranchStart | null>(null)
   const [savingLine, setSavingLine] = useState(false)
   const editing = useRef(false)
   const [editPending, setEditPending] = useState(false)
@@ -109,6 +115,21 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
   const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
 
+  const branchStarts = useMemo<BranchStart[]>(() => {
+    if (!details || !active) return []
+    const nodes = new Map(details.nodes.map(n => [n.id, n]))
+    return active.nodes.map((step, index) => {
+      const n = nodes.get(step.nodeId)!
+      return { nodeId: n.id, variantId: active.variant.id, index, label: step.label, point: [n.lng, n.lat] }
+    })
+  }, [details, active])
+
+  function acceptChanges(saved: EditorDetails): void {
+    setDetails(saved)
+    setActiveVariantId(current => saved.variants.some(v => v.id === current) ? current : saved.variants[0]?.id ?? null)
+    setSelectedSegmentId(current => saved.segments.some(seg => seg.id === current) ? current : null)
+  }
+
   function variantForSegment(segmentId: number, hitVariant: number | null): number | null {
     return active?.variant.segmentIds.includes(segmentId) ? active.variant.id : hitVariant
   }
@@ -124,9 +145,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     setEditPending(true)
     try {
       const saved = await operation()
-      setDetails(saved)
-      setActiveVariantId(current => saved.variants.some(v => v.id === current) ? current : saved.variants[0]?.id ?? null)
-      setSelectedSegmentId(current => saved.segments.some(seg => seg.id === current) ? current : null)
+      acceptChanges(saved)
     } catch (reason) {
       toasts.show({ kind: 'error', text: describeError(reason) })
     } finally {
@@ -208,7 +227,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     return [
       { kind: 'title', label: `Вариант ${layer.stats.letter} · «${layer.stats.title}»` },
       { label: 'Сделать активным', icon: 'route', shortcut: 'Enter', onSelect: () => setActiveVariantId(variantId) },
-      { label: 'Переименовать', icon: 'pencil', shortcut: 'F2', onSelect: () => toasts.notImplemented('Переименовать вариант') },
+      { label: 'Переименовать', icon: 'pencil', shortcut: 'F2', disabled: details?.route.isArchive, onSelect: () => setDialog({ kind: 'variant', action: 'rename', id: variantId, title: layer.stats.title }) },
       {
         label: 'Цвет на карте',
         icon: 'sliders',
@@ -225,7 +244,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           })
         ]
       },
-      { label: 'Дублировать вариант', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => toasts.notImplemented('Дублировать вариант') },
+      { label: 'Дублировать вариант', icon: 'copy', shortcut: 'Ctrl+D', disabled: details?.route.isArchive, onSelect: () => void applyEdit(async () => {
+        const saved = await window.maytrail.manageVariant(routeId, variantId, { kind: 'duplicate' })
+        setActiveVariantId(saved.variants[saved.variants.length - 1].id)
+        return saved
+      }) },
       { kind: 'separator' },
       {
         label: isApproved ? 'Вариант утверждён' : 'Утвердить вариант…',
@@ -255,15 +278,32 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         onSelect: () => toggleHidden(variantId)
       },
       { kind: 'separator' },
-      { label: 'Перевести в архив', icon: 'archive', onSelect: () => toasts.notImplemented('Перевести вариант в архив') },
+      { label: 'Перевести в архив', icon: 'archive', disabled: layer.stats.variant.status !== 'draft' || details?.route.isArchive, onSelect: () => setDialog({ kind: 'variant', action: 'archive', id: variantId, title: layer.stats.title }) },
       {
         label: 'Удалить вариант',
         icon: 'trash',
         shortcut: 'Del',
         danger: true,
-        onSelect: () => toasts.notImplemented('Удалить вариант')
+        disabled: isApproved || details?.route.isArchive,
+        onSelect: () => setDialog({ kind: 'variant', action: 'delete', id: variantId, title: layer.stats.title })
       }
     ]
+  }
+
+  function startBranch(start: BranchStart): void {
+    if (savingLine || editing.current || dialog || details?.route.isArchive) return
+    chooseTool('line')
+    setActiveVariantId(start.variantId)
+    setBranchStart(start)
+  }
+
+  function branchOnSegment(segmentId: number, variantId: number | null, edgeIndex: number, point: Position): void {
+    const segment = details?.segments.find(s => s.id === segmentId)
+    if (!segment || variantId === null || !writable(segmentId)) {
+      toasts.show({ text: 'Выберите участок чернового варианта' })
+      return
+    }
+    startBranch({ segmentId, variantId, edgeIndex, point, expected: segment.geometry.coordinates, label: 'Развилка' })
   }
 
   function segmentMenu(segmentId: number, variantId: number | null, hit?: LineHit): MenuEntry[] {
@@ -278,8 +318,14 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         if (hit) edit(segmentId, variantId, { kind: 'insert', ...hit })
         else chooseTool('point')
       } },
-      { label: 'Создать узел здесь', icon: 'gitFork', shortcut: 'N', onSelect: stub('Создать узел') },
-      { label: 'Разделить участок', icon: 'scissors', shortcut: 'S', onSelect: stub('Разделить участок') },
+      { label: 'Начать ответвление здесь', icon: 'gitFork', shortcut: 'N', disabled: !writable(segmentId), onSelect: () => {
+        if (hit) branchOnSegment(segmentId, variantId, hit.index, hit.splitPoint)
+        else chooseTool('node')
+      } },
+      { label: 'Разделить участок', icon: 'scissors', shortcut: 'S', disabled: !writable(segmentId), onSelect: () => {
+        if (hit) edit(segmentId, variantId, { kind: 'split', index: hit.index, point: hit.splitPoint })
+        else chooseTool('split')
+      } },
       { kind: 'separator' },
       { label: 'Привязать к тропам', icon: 'magnet', shortcut: 'M', onSelect: stub('Привязать к тропам') },
       { label: 'Не привязывать', icon: 'unlink', onSelect: stub('Не привязывать') },
@@ -352,7 +398,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function chooseTool(next: ToolId): void {
     if (savingLine || editing.current || dialog !== null) return
-    if (next === 'line' || next === 'point') {
+    if (['line', 'point', 'node', 'split', 'move'].includes(next)) {
       if (!details) return
       if (details.route.isArchive) {
         toasts.show({ text: 'Для правки откройте рабочий маршрут' })
@@ -361,11 +407,12 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       if (next === 'line' || rightPanel?.kind === 'stats') setRightPanel(null)
       setLayersOpen(false)
     }
+    setBranchStart(null)
     setTool(next)
   }
 
   function onMapClick(): void {
-    if (tool === 'line' || tool === 'point') return
+    if (['line', 'point', 'node', 'split', 'move'].includes(tool)) return
     if (tool !== 'select') {
       toasts.notImplemented(TOOLS[tool].label)
       return
@@ -406,6 +453,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       >
         {tool === 'line' && details !== null && (
           <LineDrawing
+            starts={branchStarts}
+            initialStart={branchStart}
             routeId={routeId}
             existingVariantCount={details.variants.length}
             speed={speedsOf(settings).unknown}
@@ -416,6 +465,33 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         {details !== null && (
           <RouteLayers
             interactive={tool !== 'line'}
+            moveNodes={tool === 'move' && !details.route.isArchive}
+            onNodeMenu={(index, x, y, contextMenu) => {
+              const start = branchStarts[index]
+              if (!start || details.route.isArchive) return
+              if (tool === 'node' && !contextMenu) {
+                startBranch(start)
+                return
+              }
+              menu.openAt(x, y, [
+                { kind: 'title', label: start.label },
+                { label: 'Начать ответвление отсюда', icon: 'gitFork', onSelect: () => startBranch(start) },
+                { label: 'Переместить узел', icon: 'move', onSelect: () => chooseTool('move') }
+              ])
+            }}
+            onNodeMove={(nodeId, to, distanceM) => {
+              const node = details.nodes.find(n => n.id === nodeId)
+              if (!node || editing.current || dialog) return
+              const { variants } = nodeConnections(details, nodeId)
+              if (variants.some(v => v.status === 'archived')) {
+                toasts.show({ text: 'Узел входит в архивный вариант' })
+                return
+              }
+              const from: Position = [node.lng, node.lat]
+              const approved = variants.find(v => v.status === 'approved')
+              if (approved) setDialog({ kind: 'move', move: { nodeId, from, to, distanceM, approvedVariantId: approved.id } })
+              else void applyEdit(() => window.maytrail.moveRouteNode(routeId, nodeId, from, to))
+            }}
             details={details}
             variants={variantLayers}
             activeVariantId={activeVariantId}
@@ -424,6 +500,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             theme={basemap.theme}
             onSegmentClick={(id, variantId, hit) => {
               selectSegment(id, variantId)
+              if (tool === 'node') branchOnSegment(id, variantForSegment(id, variantId), hit.index, hit.splitPoint)
+              if (tool === 'split') {
+                edit(id, variantForSegment(id, variantId), { kind: 'split', index: hit.index, point: hit.splitPoint })
+              }
               if (tool === 'point') edit(id, variantForSegment(id, variantId), { kind: 'insert', ...hit })
             }}
             onSegmentContextMenu={(segmentId, variantId, x, y, hit) => {
@@ -438,6 +518,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             points={selectedSegment.segment.geometry.coordinates}
             onEdit={action => edit(selectedSegment.segment.id, activeVariantId, action)}
             onMenu={(index, x, y) => menu.openAt(x, y, [{
+              label: 'Начать ответвление здесь', icon: 'gitFork', onSelect: () => branchOnSegment(selectedSegment.segment.id, activeVariantId, index, selectedSegment.segment.geometry.coordinates[index])
+            }, {
               label: 'Удалить точку', icon: 'trash', danger: true,
               onSelect: () => edit(selectedSegment.segment.id, activeVariantId, { kind: 'remove', index })
             }])}
@@ -608,6 +690,16 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       </MapView>
 
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
+      {dialog?.kind === 'move' && details && <MoveNodeDialog move={dialog.move} details={details}
+        onSaved={acceptChanges} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'variant' && <ActionDialog
+        title={dialog.action === 'rename' ? 'Переименовать вариант' : dialog.action === 'archive' ? 'Перевести вариант в архив?' : 'Удалить вариант?'}
+        submitLabel={dialog.action === 'delete' ? 'Удалить' : dialog.action === 'archive' ? 'Перевести' : 'Сохранить'}
+        initialName={dialog.action === 'rename' ? dialog.title : undefined} onClose={() => setDialog(null)}
+        onSubmit={async name => acceptChanges(await window.maytrail.manageVariant(routeId, dialog.id,
+          dialog.action === 'rename' ? { kind: 'rename', name } : { kind: dialog.action }))}>
+        {dialog.action !== 'rename' && <p>{dialog.title}</p>}
+      </ActionDialog>}
       {dialog?.kind === 'export' && details !== null && (
         <ExportDialog
           route={details.route}

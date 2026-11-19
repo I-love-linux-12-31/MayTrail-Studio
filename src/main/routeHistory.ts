@@ -94,13 +94,11 @@ function apply(changes: Change[], reverse: boolean): void {
   const edits = changes.map(({ table, before, after }) => ({
     table, old: reverse ? after : before, next: reverse ? before : after
   }))
-  for (const { table, old, next } of [...edits].reverse()) {
+  for (const { table, old } of edits) {
     if (!old) continue
     if (table === 'segment') db.prepare('DELETE FROM segment_rtree WHERE id = ?').run(old.id)
     if (table === 'variant_segment') {
       db.prepare('DELETE FROM variant_segment WHERE variant_id = ? AND segment_id = ?').run(old.variant_id, old.segment_id)
-    } else if (!next) {
-      db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(old.id)
     }
   }
   for (const { table, old, next } of edits) {
@@ -115,6 +113,12 @@ function apply(changes: Change[], reverse: boolean): void {
     if (table === 'segment') {
       const box = bboxOf(parseLineString(String(next.geometry)))
       db.prepare('INSERT INTO segment_rtree VALUES (?, ?, ?, ?, ?)').run(next.id, box.minLng, box.maxLng, box.minLat, box.maxLat)
+    }
+  }
+  // Сначала перенаправляем ссылки живых участков, затем удаляем лишние узлы.
+  for (const { table, old, next } of [...edits].reverse()) {
+    if (old && !next && table !== 'variant_segment') {
+      db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(old.id)
     }
   }
 }

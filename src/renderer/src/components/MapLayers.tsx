@@ -18,6 +18,7 @@ export interface VariantLayer {
 export interface LineHit {
   index: number
   point: Position
+  splitPoint: Position
 }
 
 function locateEdge(map: L.Map, vertices: L.LatLng[], event: L.LeafletMouseEvent): LineHit {
@@ -35,11 +36,18 @@ function locateEdge(map: L.Map, vertices: L.LatLng[], event: L.LeafletMouseEvent
     previous = next
   }
   const point = event.latlng.wrap()
-  return { index, point: [point.lng, point.lat] }
+  const a = vertices[index - 1], b = vertices[index]
+  const projected = L.LineUtil.closestPointOnSegment(map.project(point), map.project(a), map.project(b))
+  const cut = projected.distanceTo(map.project(a)) <= 3 ? a :
+    projected.distanceTo(map.project(b)) <= 3 ? b : map.unproject(projected).wrap()
+  return { index, point: [point.lng, point.lat], splitPoint: [cut.lng, cut.lat] }
 }
 
 interface RouteLayersProps {
   interactive?: boolean
+  moveNodes: boolean
+  onNodeMenu: (index: number, x: number, y: number, contextMenu: boolean) => void
+  onNodeMove: (nodeId: number, point: Position, distanceM: number) => void
   details: RouteDetails
   variants: VariantLayer[]
   activeVariantId: number | null
@@ -69,7 +77,7 @@ function stateMarkHtml(svg: string): string {
 }
 
 export function RouteLayers({
-  interactive = true,
+  interactive = true, moveNodes, onNodeMove, onNodeMenu,
   details,
   variants,
   activeVariantId,
@@ -80,8 +88,8 @@ export function RouteLayers({
   onSegmentContextMenu
 }: RouteLayersProps) {
   const { map, isCurrent } = useMap()
-  const handlersRef = useRef({ onSegmentClick, onSegmentContextMenu })
-  handlersRef.current = { onSegmentClick, onSegmentContextMenu }
+  const handlersRef = useRef({ onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu })
+  handlersRef.current = { onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu }
 
   useEffect(() => {
     if (!isCurrent(map)) return
@@ -159,22 +167,33 @@ export function RouteLayers({
       if (!node) return
       const edge = position === 0 || position === activeNodes.length - 1
       const glyph = position === 0 ? 'С' : position === activeNodes.length - 1 ? 'Ф' : String(position)
-      L.marker([node.lat, node.lng], {
+      const marker = L.marker([node.lat, node.lng], {
         icon: L.divIcon({
           className: `node-marker${edge ? ' node-marker--edge' : ''}`,
           html: glyph,
           iconSize: [20, 20]
         }),
         title: nodeTime.label,
-        keyboard: false
+        interactive, draggable: moveNodes, keyboard: interactive
       }).addTo(group)
+      const openNodeMenu = (event: L.LeafletMouseEvent) => {
+        L.DomEvent.stop(event.originalEvent)
+        handlersRef.current.onNodeMenu(position, event.originalEvent.clientX, event.originalEvent.clientY, event.type === 'contextmenu')
+      }
+      marker.on('click', openNodeMenu).on('contextmenu', openNodeMenu)
+      marker.on('dragend', () => {
+        const point = marker.getLatLng().wrap()
+        const from = L.latLng(node.lat, node.lng)
+        marker.setLatLng(from)
+        if (!from.equals(point)) handlersRef.current.onNodeMove(node.id, [point.lng, point.lat], from.distanceTo(point))
+      })
     })
 
     group.addTo(map)
     return () => {
       group.remove()
     }
-  }, [interactive, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, moveNodes, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
 
   return null
 }
@@ -222,10 +241,10 @@ export function TrackOverlay({ geometry, color, label, labelAtEnd, dashed, theme
 }
 
 /** Подогнать карту под линии (маршрут, трек). */
-export function fitToLines(map: L.Map, lines: LineString[]): void {
+export function fitToLines(map: L.Map, lines: LineString[], options?: L.FitBoundsOptions): void {
   const bounds = L.latLngBounds([])
   for (const line of lines) {
     for (const [lng, lat] of line.coordinates) bounds.extend([lat, lng])
   }
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [60, 60] })
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [60, 60], ...options })
 }
