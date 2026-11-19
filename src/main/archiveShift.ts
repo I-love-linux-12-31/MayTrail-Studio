@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { ArchiveTrackSnapshot } from '@shared/ipc'
 import { isPosition, type Position } from '@shared/model'
+import { archiveShiftGeometry, type ArchiveShift } from '@shared/archiveShift'
 import { openDatabase } from './database'
 import { polylineLengthM, updateSegment, updateSurface } from './repository'
 import { getRouteDetails } from './routeOverview'
@@ -12,28 +13,44 @@ export function readArchiveTrack(routeId: number): ArchiveTrackSnapshot {
   return { details, version }
 }
 
+function readShifts(value: unknown): ArchiveShift[] {
+  const pair = (v: unknown): v is Position => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
+  if (pair(value)) return [{ segmentId: null, offset: value }]
+  if (!Array.isArray(value)) throw new Error('Некорректный сдвиг трека')
+  const seen = new Set<number | null>()
+  for (const item of value) {
+    if (!item || !pair(item.offset) || (item.segmentId !== null && !Number.isSafeInteger(item.segmentId)) ||
+        seen.has(item.segmentId)) throw new Error('Некорректный сдвиг участка')
+    seen.add(item.segmentId)
+  }
+  return value
+}
+
 export function shiftArchiveTrack(routeId: number, version: unknown, offset: unknown): ArchiveTrackSnapshot {
-  if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) {
-    throw new Error('Некорректный сдвиг трека')
-  }
-  const delta = offset as Position
-  function shift(point: Position): Position {
-    const moved: Position = [point[0] + delta[0], point[1] + delta[1]]
-    if (!isPosition(moved)) throw new Error('Часть трека выходит за границы карты')
-    return moved
-  }
+  const shifts = readShifts(offset)
   const db = openDatabase()
   return db.transaction(() => {
     const current = readArchiveTrack(routeId)
     if (current.version !== version) throw new Error('Трек изменился. Откройте сравнение заново.')
-    if (!delta[0] && !delta[1]) return current
+    const ids = new Set(current.details.segments.map(s => s.id))
+    if (shifts.some(s => s.segmentId !== null && !ids.has(s.segmentId))) throw new Error('Участок отсутствует в треке')
+    const { nodeOffsets, geometries } = archiveShiftGeometry(current.details, shifts)
+    if (!geometries.size && !nodeOffsets.size) return current
     const move = db.prepare('UPDATE node SET lng = ?, lat = ? WHERE id = ?')
-    for (const node of current.details.nodes) move.run(...shift([node.lng, node.lat]), node.id)
+    for (const node of current.details.nodes) {
+      const delta = nodeOffsets.get(node.id)
+      if (!delta) continue
+      const point: Position = [node.lng + delta[0], node.lat + delta[1]]
+      if (!isPosition(point)) throw new Error('Часть трека выходит за границы карты')
+      move.run(...point, node.id)
+    }
     for (const segment of current.details.segments) {
-      const coordinates = segment.geometry.coordinates.map(shift)
-      const lengthM = polylineLengthM(coordinates)
+      const geometry = geometries.get(segment.id)
+      if (!geometry) continue
+      if (!geometry.coordinates.every(isPosition)) throw new Error('Часть трека выходит за границы карты')
+      const lengthM = polylineLengthM(geometry.coordinates)
       updateSegment(segment.id, {
-        geometry: { type: 'LineString', coordinates }, lengthM,
+        geometry, lengthM,
         state: segment.state === 'snapped' ? 'snap_outdated' : segment.state
       })
       if (segment.lengthM > 0) {

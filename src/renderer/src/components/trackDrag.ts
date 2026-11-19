@@ -3,7 +3,7 @@ import type { Position } from '@shared/model'
 
 /** Захват за широкую область вокруг линии. За её пределами перетаскивается карта. */
 export function enableTrackDrag(map: L.Map, group: L.LayerGroup, lines: L.LatLng[][],
-  stroke: L.Polyline, label: L.Marker | undefined, commit: (offset: Position) => void): () => void {
+  stroke: L.Polyline, label: L.Marker | undefined, commit: (offset: Position) => void, onPreview: (offset: Position) => void): () => void {
   const hit = L.polyline(lines, { weight: 20, opacity: 0, bubblingMouseEvents: false }).addTo(group)
   const path = hit.getElement() as SVGPathElement
   path.style.cursor = 'grab'
@@ -17,6 +17,7 @@ export function enableTrackDrag(map: L.Map, group: L.LayerGroup, lines: L.LatLng
 
   function preview(): void {
     const move = (p: L.LatLng) => L.latLng(p.lat + offset[1], p.lng + offset[0])
+    onPreview(offset)
     stroke.setLatLngs(lines.map(line => line.map(move)))
     if (labelOrigin) label?.setLatLng(move(labelOrigin))
   }
@@ -48,6 +49,7 @@ export function enableTrackDrag(map: L.Map, group: L.LayerGroup, lines: L.LatLng
     if (path.hasPointerCapture(id)) path.releasePointerCapture(id)
     path.style.cursor = 'grab'
     if (panEnabled) map.dragging.enable()
+    onPreview(offset)
     stroke.setLatLngs(lines)
     if (labelOrigin) label?.setLatLng(labelOrigin)
   }

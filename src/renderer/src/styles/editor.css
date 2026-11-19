@@ -1039,6 +1039,19 @@
   border-radius: var(--radius);
 }
 
+button.track-segment {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.track-segment:hover { background: var(--surface-2); }
+button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
+
 .track-segment__label {
   flex: 1;
 }

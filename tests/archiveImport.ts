@@ -74,6 +74,22 @@ export async function testArchiveImport() {
     assert.throws(() => shiftArchiveTrack(workId, shifted.version, [0.001, 0]), /архивный трек/)
     assert.deepEqual(getRouteDetails(workId), workingBeforeShift)
 
+    // В архивной копии две половины разделённой линии имеют общий узел.
+    manageRoute(workId, { kind: 'archive' })
+    const copy = readArchiveTrack(workId)
+    const [detached, head, tail] = copy.details.segments
+    assert.equal(head.endNodeId, tail.startNodeId)
+    const delta = { segmentId: head.id, offset: [0.01, 0.02] }
+    assert.throws(() => shiftArchiveTrack(workId, copy.version, [{ ...delta, segmentId: archive.segments[0].id }]), /отсутствует/)
+    const moved = shiftArchiveTrack(workId, copy.version, [delta]).details
+    const [independent, selected, adjacent] = moved.segments
+    assert.deepEqual(independent, detached)
+    assert.deepEqual(selected.geometry.coordinates, head.geometry.coordinates.map(([x, y]) => [x + 0.01, y + 0.02]))
+    assert.deepEqual(adjacent.geometry.coordinates[0], selected.geometry.coordinates.at(-1))
+    assert.deepEqual(adjacent.geometry.coordinates.slice(1), tail.geometry.coordinates.slice(1))
+    assert.deepEqual(moved.nodes, copy.details.nodes.map(n => n.id === head.startNodeId || n.id === head.endNodeId
+      ? { ...n, lng: n.lng + 0.01, lat: n.lat + 0.02 } : n))
+
     const before = listRoutes(true)
     const direct = importGpxFiles([{ fileName: 'рабочие.gpx', content: xml }], 1984, 'work')
     const added = listRoutes(true).filter(route => !before.some(old => old.id === route.id))

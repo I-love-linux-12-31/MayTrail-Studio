@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary } from '@shared/ipc'
+import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary, SegmentDetails } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
+import { archiveShiftGeometry, shiftDifference, shiftedLine, type ArchiveShift } from '@shared/archiveShift'
 import { variantLines } from '@shared/variantPath'
 import { ActionDialog } from '../../components/ActionDialog'
 import { Icon, type IconName } from '../../components/Icon'
@@ -22,6 +23,7 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'split', 'snap']
 
 const ORIGIN: Position = [0, 0]
+const NO_SHIFTS: ArchiveShift[] = []
 
 type AlignMode = 'manual' | 'snap'
 
@@ -47,15 +49,17 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
   const [loadError, setLoadError] = useState<string | null>(null)
   const [trackId, setTrackId] = useState<number | null>(null)
   const [track, setTrack] = useState<ArchiveTrackSnapshot | null>(null)
-  const [steps, setSteps] = useState<Position[]>([ORIGIN])
+  const [steps, setSteps] = useState<ArchiveShift[][]>([NO_SHIFTS])
   const [step, setStep] = useState(0)
-  const [savedOffset, setSavedOffset] = useState<Position>(ORIGIN)
+  const [savedShifts, setSavedShifts] = useState(NO_SHIFTS)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [liveDelta, setLiveDelta] = useState<Position>(ORIGIN)
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
   const [leave, setLeave] = useState<(() => void) | null>(null)
-  const offset = steps[step]
-  const dx = offset[0] - savedOffset[0], dy = offset[1] - savedOffset[1]
-  const dirty = dx !== 0 || dy !== 0
+  const shifts = steps[step]
+  const pending = useMemo(() => shiftDifference(shifts, savedShifts), [shifts, savedShifts])
+  const dirty = pending.length > 0
   const [neighborEnabled, setNeighborEnabled] = useState(true)
   const [neighborYear, setNeighborYear] = useState<number | null>(null)
   const [neighborLines, setNeighborLines] = useState<LineString[]>([])
@@ -84,9 +88,11 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
   // Выбранный архивный трек: участки и линия.
   useEffect(() => {
     setTrack(null)
-    setSteps([ORIGIN])
+    setSteps([NO_SHIFTS])
     setStep(0)
-    setSavedOffset(ORIGIN)
+    setSavedShifts(NO_SHIFTS)
+    setSelectedId(null)
+    setLiveDelta(ORIGIN)
     if (trackId === null) return
     let cancelled = false
     window.maytrail.getArchiveTrack(trackId)
@@ -146,30 +152,48 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
   }, [details, variantId])
 
   const alignTolerance = tolerance ?? workspace.settings?.alignToleranceM ?? 30
-  const archiveLines = useMemo(() => {
-    if (!track || track.details.route.id !== trackId) return []
+  const draft = useMemo(() => {
+    if (!track || track.details.route.id !== trackId) return null
     const { segments, variants } = track.details
+    const { geometries } = archiveShiftGeometry(track.details, pending)
+    const all = segments.map(s => geometries.has(s.id) ? { ...s, geometry: geometries.get(s.id)! } : s)
     const variant = variants.find(v => v.status === 'approved') ?? variants[0]
-    const byId = new Map(segments.map(segment => [segment.id, segment]))
-    return variantLines(variant ? variant.segmentIds.map(id => byId.get(id)!) : segments)
-  }, [track, trackId])
-  const previewLines = useMemo(() => dx || dy ? archiveLines.map(line => ({
-    ...line, coordinates: line.coordinates.map(([lng, lat]): Position => [lng + dx, lat + dy])
-  })) : archiveLines, [archiveLines, dx, dy])
-  const fitLines = useMemo(() => [...previewLines, ...(currentLine?.lines ?? [])], [previewLines, currentLine])
+    const byId = new Map(all.map(s => [s.id, s]))
+    const visible = variant ? variant.segmentIds.map(id => byId.get(id)!) : all
+    return { visible, geometries, lines: variantLines(visible) }
+  }, [track, trackId, pending])
+  const selected = mode === 'manual' ? draft?.visible.find(s => s.id === selectedId) : undefined
+  const layers = useMemo(() => {
+    if (!draft || !selected) return null
+    const nodes = new Set([selected.startNodeId, selected.endNodeId])
+    const adjacent = draft.visible.filter(s => s.id !== selected.id && (nodes.has(s.startNodeId) || nodes.has(s.endNodeId)))
+    const moving = new Set([selected.id, ...adjacent.map(s => s.id)])
+    return { active: [selected.geometry], adjacent, nodes, fixed: draft.visible.filter(s => !moving.has(s.id)).map(s => s.geometry) }
+  }, [draft, selected])
+  const adjacentLines = useMemo(() => layers?.adjacent.map(s => shiftedLine(s,
+    layers.nodes.has(s.startNodeId) ? liveDelta : ORIGIN, ORIGIN, layers.nodes.has(s.endNodeId) ? liveDelta : ORIGIN
+  )) ?? [], [layers, liveDelta])
+  const fitLines = useMemo(() => [...(draft?.lines ?? []), ...(currentLine?.lines ?? [])], [draft, currentLine])
 
-  function pushOffset(next: Position): void {
+  function pushStep(next: ArchiveShift[]): void {
     setSteps([...steps.slice(0, step + 1), next])
     setStep(step + 1)
+  }
+  function moveSelection(delta: Position): void {
+    const previous = shifts.find(s => s.segmentId === selectedId)?.offset ?? ORIGIN
+    const offset: Position = [previous[0] + delta[0], previous[1] + delta[1]]
+    const next = shifts.filter(s => s.segmentId !== selectedId)
+    if (offset[0] || offset[1]) next.push({ segmentId: selectedId, offset })
+    pushStep(next)
   }
   async function save(): Promise<void> {
     if (!track || track.details.route.id !== trackId || !dirty || saveLock.current) return
     saveLock.current = true
     setSaving(true)
     try {
-      const saved = await window.maytrail.shiftArchiveTrack(trackId, track.version, [dx, dy])
+      const saved = await window.maytrail.shiftArchiveTrack(trackId, track.version, pending)
       setTrack(saved)
-      setSavedOffset(offset)
+      setSavedShifts(shifts)
       toasts.show({ kind: 'success', text: 'Архивный трек сохранён' })
     } catch (reason) {
       toasts.show({ kind: 'error', text: describeError(reason) })
@@ -212,10 +236,16 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
         {currentLine !== null && (
           <TrackOverlay lines={currentLine.lines} color="var(--line-black)" theme={basemap.theme} />
         )}
-        {track !== null && (
+        {layers && <>
+          <TrackOverlay lines={layers.fixed} color="var(--line-archive)" theme={basemap.theme} />
+          <TrackOverlay lines={adjacentLines} color="var(--line-archive)" theme={basemap.theme} />
+        </>}
+        {draft && (
           <TrackOverlay
-            lines={previewLines}
-            onShift={tool === 'move' && !saving ? delta => pushOffset([offset[0] + delta[0], offset[1] + delta[1]]) : undefined}
+            lines={layers?.active ?? draft.lines}
+            weight={layers ? 6 : 3}
+            onShift={tool === 'move' && !saving ? moveSelection : undefined}
+            onShiftPreview={layers?.adjacent.length ? setLiveDelta : undefined}
             color="var(--line-archive)"
             label={trackYear !== undefined ? String(trackYear) : undefined}
             theme={basemap.theme}
@@ -332,7 +362,7 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
                 </button>
               </div>
               {mode === 'manual' ? (
-                <p className="side-panel__note">{tool === 'move' ? 'Перетащите фиолетовую линию, чтобы сдвинуть весь архивный трек.' : 'Выберите «Ручной сдвиг», чтобы переместить трек.'}</p>
+                <p className="side-panel__note">{tool === 'move' ? (selected ? 'Перетащите выделенный участок на карте.' : 'Перетащите весь трек или выберите участок в списке ниже.') : 'Выберите «Ручной сдвиг», чтобы переместить трек.'}</p>
               ) : <div className="range-field">
                 <div className="range-field__head">
                   <span>Допуск сопоставления</span>
@@ -359,17 +389,21 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
               {track === null ? (
                 <p className="muted">{trackId === null ? 'Трек не выбран.' : 'Загрузка…'}</p>
               ) : (
-                <TrackSegments details={track.details} />
+                <TrackSegments segments={draft?.visible ?? []} selectedId={selectedId} affected={draft?.geometries}
+                  manual={mode === 'manual'} onSelect={id => {
+                    setSelectedId(id)
+                    setTool('move')
+                  }} />
               )}
             </div>
           </div>
 
           <div className="editor-sidebar__totals">
             <p className="side-panel__note">
-              {dirty ? `Сдвиг ожидает сохранения. Участков: ${track?.details.segments.length ?? 0}.` : 'Сдвиги можно отменять до выхода из сравнения.'}
+              {dirty ? `Сдвиг ожидает сохранения. Участков: ${draft?.geometries.size ?? 0}.` : 'Сдвиги можно отменять до выхода из сравнения.'}
             </p>
             <div className="side-panel__actions">
-              <Button icon="undo" disabled={saving || (!offset[0] && !offset[1])} onClick={() => pushOffset(ORIGIN)}>
+              <Button icon="undo" disabled={saving || !shifts.length} onClick={() => pushStep(NO_SHIFTS)}>
                 Отменить всё
               </Button>
               <Button variant="primary" icon="check" disabled={saving || !dirty} onClick={() => void save()}>
@@ -416,27 +450,36 @@ export function CompareScreen({ routeId, variantId, archiveId }: CompareScreenPr
 }
 
 /** Участки архивного трека с километровыми отметками (макет C1). */
-function TrackSegments({ details }: { details: RouteDetails }) {
+function TrackSegments({ segments, selectedId, affected, manual, onSelect }: {
+  segments: SegmentDetails[]
+  selectedId: number | null
+  affected?: ReadonlyMap<number, LineString>
+  manual: boolean
+  onSelect: (id: number | null) => void
+}) {
   let distance = 0
-  const rows = details.segments.map((segment, index) => {
+  const rows = segments.map((segment, index) => {
     const from = distance
     distance += segment.lengthM
     const fromLabel = index === 0 ? 'Старт' : formatKm(from)
-    const toLabel = index === details.segments.length - 1 ? 'финиш' : `${formatKm(distance)} км`
+    const toLabel = index === segments.length - 1 ? 'финиш' : `${formatKm(distance)} км`
     return { segment, label: `${fromLabel} → ${toLabel}` }
   })
   if (rows.length === 0) return <p className="muted">В треке нет участков.</p>
   return (
     <>
-      {rows.map(({ segment, label }) => {
+      {manual && <button type="button" className="track-segment" aria-pressed={selectedId === null}
+        onClick={() => onSelect(null)}><Icon name="move" size={14} />Весь трек</button>}
+      {rows.map(({ segment, label }, index) => {
         const state = STATE_LABEL[segment.state]
-        return (
-          <div key={segment.id} className="track-segment">
-            <Icon name={state.icon} size={14} className={state.warn ? 'text-warn' : 'muted'} />
-            <span className="track-segment__label">{label}</span>
-            <span className={`track-segment__state${state.warn ? ' text-warn' : ''}`}>{state.text}</span>
-          </div>
-        )
+        const content = <>
+          <Icon name={state.icon} size={14} className={state.warn ? 'text-warn' : 'muted'} />
+          <span className="track-segment__label">{label}</span>
+          <span className="track-segment__state">{affected?.has(segment.id) ? 'изменён' : state.text}</span>
+        </>
+        return manual ? <button type="button" key={segment.id} className="track-segment" aria-pressed={selectedId === segment.id}
+          aria-label={`Участок ${index + 1}: ${label}`} onClick={() => onSelect(segment.id)}>{content}</button>
+          : <div key={segment.id} className="track-segment">{content}</div>
       })}
     </>
   )

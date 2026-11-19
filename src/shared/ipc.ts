@@ -1,6 +1,7 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
+import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
@@ -327,7 +328,7 @@ export interface MayTrailApi {
   getRouteDetails(routeId: number): Promise<RouteDetails>
   /** Геометрия одного маршрута для показа на карте. */
   getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
-  shiftArchiveTrack(routeId: number, version: string, offset: Position): Promise<ArchiveTrackSnapshot>
+  shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

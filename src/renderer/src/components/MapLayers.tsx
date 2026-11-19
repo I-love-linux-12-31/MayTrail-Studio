@@ -212,16 +212,18 @@ interface TrackOverlayProps {
   label?: string
   labelAtEnd?: boolean
   dashed?: boolean
+  weight?: number
+  onShiftPreview?: (offset: Position) => void
   onShift?: (offset: Position) => void
   theme: string
 }
 
 /** Архивный трек поверх карты (ФТ-09, макеты E9, C1). */
-export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme, onShift }: TrackOverlayProps) {
+export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme, weight = 3, onShift, onShiftPreview }: TrackOverlayProps) {
   const { map, isCurrent } = useMap()
 
-  const shiftRef = useRef(onShift)
-  shiftRef.current = onShift
+  const shiftRef = useRef({ onShift, onShiftPreview })
+  shiftRef.current = { onShift, onShiftPreview }
   const draggable = !!onShift
 
   useEffect(() => {
@@ -231,7 +233,7 @@ export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme, o
     const latlngs = lines.map(line => line.coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
     const stroke = L.polyline(latlngs, {
       color: resolved,
-      weight: 3,
+      weight,
       opacity: 0.9,
       dashArray: dashed ? '7 6' : undefined,
       interactive: false
@@ -245,12 +247,13 @@ export function TrackOverlay({ lines, color, label, labelAtEnd, dashed, theme, o
       }).addTo(group)
     }
     group.addTo(map)
-    const cleanup = draggable ? enableTrackDrag(map, group, latlngs, stroke, marker, delta => shiftRef.current?.(delta)) : undefined
+    const cleanup = draggable ? enableTrackDrag(map, group, latlngs, stroke, marker, delta => shiftRef.current.onShift?.(delta),
+      delta => shiftRef.current.onShiftPreview?.(delta)) : undefined
     return () => {
       cleanup?.()
       group.remove()
     }
-  }, [map, lines, color, label, labelAtEnd, dashed, theme, draggable])
+  }, [map, lines, color, label, labelAtEnd, dashed, theme, weight, draggable])
 
   return null
 }
