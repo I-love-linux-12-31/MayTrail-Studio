@@ -15,6 +15,7 @@ interface ArchivePanelProps {
   onImport: () => void
   onOpen: (routeId: number) => void
   onYear: (track: RouteSummary) => void
+  onDelete: (track: RouteSummary) => void
   onCompare: (id: number) => void
   onExport: (routeId: number) => void
 }
@@ -26,7 +27,7 @@ interface YearGroup {
   tracks: RouteSummary[]
 }
 
-export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCompare }: ArchivePanelProps) {
+export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCompare, onDelete }: ArchivePanelProps) {
   const toasts = useToasts()
   const menu = useMenu()
   const [query, setQuery] = useState('')
@@ -61,7 +62,7 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCo
         label: 'Удалить из архива',
         icon: 'trash',
         danger: true,
-        onSelect: () => toasts.notImplemented('Удалить из архива')
+        onSelect: () => onDelete(track)
       }
     ])
   }

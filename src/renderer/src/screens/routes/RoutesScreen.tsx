@@ -182,6 +182,7 @@ export function RoutesScreen() {
           onImport={() => setDialog('importArchive')}
           onOpen={openEditor}
           onYear={track => setYearTarget(track.route)}
+          onDelete={({ route }) => setAction({ kind: 'delete', route })}
           onCompare={compareArchive}
           onExport={routeId => void exportRoute(routeId)}
         />
@@ -195,7 +196,9 @@ export function RoutesScreen() {
           load()
         }}><p>{yearTarget.name}</p></ActionDialog>}
       {action && <ActionDialog
-        title={action.kind === 'rename' ? 'Переименовать маршрут' : action.kind === 'archive' ? 'Перенести маршрут в архив?' : 'Удалить маршрут?'}
+        title={action.kind === 'delete'
+          ? (action.route.isArchive ? 'Удалить трек из архива?' : 'Удалить маршрут?')
+          : (action.kind === 'archive' ? 'Перенести маршрут в архив?' : 'Переименовать маршрут')}
         submitLabel={action.kind === 'delete' ? 'Удалить' : action.kind === 'archive' ? 'Перенести' : 'Сохранить'}
         initialName={action.kind === 'rename' ? action.route.name : undefined}
         onClose={() => setAction(null)}
