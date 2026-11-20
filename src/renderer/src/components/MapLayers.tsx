@@ -233,7 +233,7 @@ export function RouteLayers({
     // Узлы активного варианта с подписями «С», «1», «2»…, «Ф».
     const nodesById = new Map(details.nodes.map(node => [node.id, node]))
     const active = variants.find(layer => layer.stats.variant.id === activeVariantId)
-    const activeNodes = active?.stats.nodes ?? []
+    const activeNodes = active && !active.hidden ? active.stats.nodes : []
     // Свободные концы отдельных видимых треков остаются видны и при выборе соседнего трека.
     const labeledNodes = new Set(activeNodes.map(n => n.nodeId))
     if (interactive) for (const layer of ordered) {

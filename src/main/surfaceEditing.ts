@@ -1,11 +1,26 @@
 import { confirmVariantEdit } from './variantEdit'
-import { SURFACES, type Segment, type Variant } from '@shared/model'
+import { SURFACES, type Segment, type SegmentSurface, type Variant } from '@shared/model'
 import { fillOsmSurfaces } from './osm/segmentBindings'
 import { segmentLengthM } from './routeOverview'
 import { variantSteps } from '@shared/variantPath'
 import {
-  createSurface, deleteSurface, getOsmSurface, getSegment, listSurfacesBySegment, listVariantSegments
+  createSurface, deleteSurface, getOsmSurface, getSegment, listSurfacesBySegment, listVariantSegments, updateSurface
 } from './repository'
+
+/** Границы интервалов сохраняют свою долю длины при изменении формы участка. */
+export function resizeSurfaceIntervals(fragments: SegmentSurface[], oldLength: number, newLength: number, osm: 'keep' | 'discard'): void {
+  for (const fragment of fragments) {
+    if (osm === 'discard' && fragment.source === 'osm') {
+      deleteSurface(fragment.id)
+      continue
+    }
+    if (oldLength <= 0 || oldLength === newLength) continue
+    const fromM = Math.max(0, Math.min(1, fragment.fromM / oldLength)) * newLength
+    const toM = Math.max(0, Math.min(1, fragment.toM / oldLength)) * newLength
+    if (fromM < toM) updateSurface(fragment.id, { fromM, toM })
+    else deleteSurface(fragment.id)
+  }
+}
 
 /** Интервал в интерфейсе отсчитывается от начала участка по ходу выбранного варианта. */
 export function editSurface(segment: Segment, owners: Variant[], active: Variant | undefined, req: Record<string, unknown>): void {

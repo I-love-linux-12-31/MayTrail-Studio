@@ -3,11 +3,12 @@ import type { LineString, Position, Segment, Variant } from '@shared/model'
 import { snappedNodeIds } from '@shared/variantPath'
 import type { SnapCandidate } from '@shared/osm'
 import { bboxOf, deleteSurface, getRoute, getSegment, getSettings, listOsmWaysInBounds,
-  listSurfacesBySegment, polylineLengthM, updateSegment, updateSurface } from '../repository'
+  listSurfacesBySegment, polylineLengthM, updateSegment } from '../repository'
 import { connectedWayChains, tracedWayChains } from './wayChains'
 import { getRouteDetails } from '../routeOverview'
 import { movedEndsGeometry, writeMovedNodes } from '../routeMovement'
 import { bindSegmentWays } from './segmentBindings'
+import { resizeSurfaceIntervals } from '../surfaceEditing'
 import { splitSegment } from '../routeTopology'
 
 interface Sample {
@@ -326,20 +327,7 @@ export function applySnap(original: Segment, owners: Variant[], requested: unkno
   moveSnapEnds(segment, points)
   const length = polylineLengthM(points)
   updateSegment(segment.id, { geometry: { type: 'LineString', coordinates: points }, lengthM: length })
-  // Переносим ручные интервалы на новую длину до заполнения покрытия из OSM.
-  for (const f of listSurfacesBySegment(segment.id).sort((a, b) => a.fromM - b.fromM)) {
-    if (f.source === 'osm') {
-      deleteSurface(f.id)
-      continue
-    }
-    const from = Math.max(0, Math.min(length, f.fromM / oldLength * length))
-    const to = Math.max(from, Math.min(length, f.toM / oldLength * length))
-    if (to <= from) {
-      deleteSurface(f.id)
-      continue
-    }
-    updateSurface(f.id, { fromM: from, toM: to })
-  }
+  resizeSurfaceIntervals(listSurfacesBySegment(segment.id), oldLength, length, 'discard')
   // Только часть между проекциями лежит на тропе. Переходы остаются свободными.
   if (candidate.endConnector) {
     splitSegment(getSegment(segment.id)!, owners, points.length - 2, points.at(-2)!)

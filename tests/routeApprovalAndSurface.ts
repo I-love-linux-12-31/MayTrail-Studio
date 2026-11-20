@@ -51,7 +51,17 @@ export function testRouteApprovalAndSurface() {
   const full = editRouteSegment(routeId, { ...request, expectedSurfaceIds: fragments.map(f => f.id), range: undefined })
   assert.equal(full.segments[0].surfaces.length, 1)
   assert.equal(full.segments[0].surfaces[0].toM, shared.lengthM)
-  const partial = replayRouteEdit(routeId, 'undo', full.history.undo)
+  const bent = editRouteSegment(routeId, { ...insert, point: [60.05, 57.04] })
+  const straight = editRouteSegment(routeId, { ...insert, kind: 'move', point: [60.05, 57], expected: bent.segments[0].geometry.coordinates })
+  for (const { segments: [segment] } of [bent, straight]) {
+    assert.deepEqual(segment.surfaces, [{ ...full.segments[0].surfaces[0], toM: segment.lengthM }])
+  }
+  assert.ok(bent.segments[0].lengthM > straight.segments[0].lengthM)
+  const undoMove = replayRouteEdit(routeId, 'undo', straight.history.undo)
+  assert.deepEqual(undoMove.segments, bent.segments)
+  const undoInsert = replayRouteEdit(routeId, 'undo', undoMove.history.undo)
+  assert.deepEqual(undoInsert.segments, full.segments)
+  const partial = replayRouteEdit(routeId, 'undo', undoInsert.history.undo)
   const restored = replayRouteEdit(routeId, 'undo', partial.history.undo)
   assert.deepEqual(restored.segments[0].surfaces, [osm])
   assert.equal(restored.variants[1].status, 'approved')

@@ -324,6 +324,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     } else void applyEdit(save)
   }
 
+  function setSegmentDoNotSnap(value: boolean): void {
+    if (selectedSegment) edit(selectedSegment.segment.id, activeVariantId, { kind: 'doNotSnap', value })
+  }
+
   function applySnapCandidate(candidate: SnapCandidate): void {
     if (!selectedSegment) return
     edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })
@@ -781,7 +785,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             details={details}
             variants={highlightComparison ? compared : variantLayers}
             activeVariantId={activeVariantId}
-            selectedSegmentIds={rightPanel?.kind === 'wholeVariant' || rightPanel?.kind === 'segment' ? selectedIds : NO_SEGMENTS}
+            selectedSegmentIds={!activeLayer?.hidden && (rightPanel?.kind === 'wholeVariant' || rightPanel?.kind === 'segment') ? selectedIds : NO_SEGMENTS}
             showSegmentLabels={showSegmentLabels}
             showHiddenDashed={showHiddenDashed}
             theme={basemap.theme}
@@ -940,7 +944,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 onSearch={() => void searchSnap(selectedSegment.segment.id)}
                 onCancel={clearSnap}
                 onApply={() => { if (preview) applySnapCandidate(preview) }}
-                onSkip={value => edit(selectedSegment.segment.id, active.variant.id, { kind: 'doNotSnap', value })}
+                onSkip={setSegmentDoNotSnap}
                 canEditSurface={writable(selectedSegment.segment.id)}
                 onSurface={surface => changeSurface(selectedSegment, active.variant.id, surface)}
                 variantLetter={active.letter}
@@ -992,6 +996,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 </span>
               ) : explicitMove ? <span className="muted">Перетащите «{explicitMove.label}» · Esc — отмена</span>
                 : <span className="muted">{savingLine ? 'Сохранение…' : tool === 'line' && magnetic ? drawStatus : TOOLS[tool].hint}</span>}
+              {tool === 'snap' && snap?.phase === 'ready' && !snap.choices.length && snap.segmentId === selectedSegmentId && (
+                <Button small disabled={editPending} onClick={() => setSegmentDoNotSnap(true)}>Не привязывать</Button>
+              )}
               {tool === 'snap' && snap?.phase === 'error' && selectedSegmentId !== null && (
                 <Button small onClick={() => void searchSnap(selectedSegmentId)}>Повторить поиск</Button>
               )}

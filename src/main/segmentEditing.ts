@@ -3,13 +3,14 @@ import { isPosition } from '@shared/model'
 import { applyVertexEdit, isSegmentEdgeIndex } from '@shared/vertexEditing'
 import { openDatabase } from './database'
 import {
-  deleteSegment, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
+  deleteSegment, getRoute, getSegment, listSurfacesBySegment, listVariantSegments, listVariantsByRoute,
   updateSegment
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
 import { applySnap, removeOsmSurfaces } from './osm/snapping'
-import { editSurface, resetOsmSurface } from './surfaceEditing'
+import { segmentLengthM } from './routeOverview'
+import { editSurface, resetOsmSurface, resizeSurfaceIntervals } from './surfaceEditing'
 import { shiftEditorSegment } from './routeMovement'
 import { partsAfterDeletion, saveVariantParts, splitSegment } from './routeTopology'
 
@@ -56,6 +57,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (request.kind === 'doNotSnap' && typeof request.value === 'boolean') {
+      if (request.value && segment.state === 'snap_outdated') removeOsmSurfaces(segment.id)
       updateSegment(segment.id, { doNotSnap: request.value })
       return
     }
@@ -67,7 +69,8 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     }
     const change = applyVertexEdit(segment, request)
     if ('error' in change) throw new Error(change.error)
-    if (change.osmWayId === null) removeOsmSurfaces(segment.id)
+    const discardOsm = change.osmWayId === null || (segment.doNotSnap && change.state === 'snap_outdated')
+    resizeSurfaceIntervals(listSurfacesBySegment(segment.id), segmentLengthM(segment), change.lengthM, discardOsm ? 'discard' : 'keep')
     updateSegment(segment.id, change)
   })
   return { ...details, snapResult }

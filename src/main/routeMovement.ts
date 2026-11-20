@@ -5,7 +5,8 @@ import type { SegmentDetails } from '@shared/ipc'
 import { hadSnap, isPosition, type LineString, type Position, type Segment } from '@shared/model'
 import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
-import { deleteSurface, polylineLengthM, updateSegment, updateSurface } from './repository'
+import { polylineLengthM, updateSegment } from './repository'
+import { resizeSurfaceIntervals } from './surfaceEditing'
 
 export function writeNodePosition(id: number, point: Position): void {
   openDatabase().prepare('UPDATE node SET lng = ?, lat = ? WHERE id = ?').run(...point, id)
@@ -17,13 +18,7 @@ export function writeMovedGeometry(segment: SegmentDetails, geometry: LineString
   const lengthM = polylineLengthM(geometry.coordinates)
   if (!lengthM) throw new Error('Длина участка должна быть больше нуля')
   updateSegment(segment.id, { geometry, lengthM, state: hadSnap(segment) ? 'snap_outdated' : 'not_snapped', osmWayId: null })
-  for (const surface of segment.surfaces) {
-    if (surface.source === 'osm') deleteSurface(surface.id)
-    else if (segment.lengthM && lengthM !== segment.lengthM) {
-      const ratio = lengthM / segment.lengthM
-      updateSurface(surface.id, { fromM: surface.fromM * ratio, toM: surface.toM * ratio })
-    }
-  }
+  resizeSurfaceIntervals(segment.surfaces, segment.lengthM, lengthM, 'discard')
 }
 
 export function movedEndsGeometry(segment: Segment, moved: ReadonlyMap<number, Position>): LineString | undefined {
