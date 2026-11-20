@@ -1,6 +1,6 @@
 import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
-import type { SnapCandidate, SnapProgress } from '@shared/osm'
+import { snapCandidateLabel, type SnapCandidate, type SnapProgress } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
 import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
@@ -116,7 +116,7 @@ export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSu
             {choices.length === 0 && <p>Тропа рядом не найдена. Можно включить «Не привязывать» для этого участка.</p>}
             {choices.map((choice, index) => <label className="check-row" key={choice.osmId}>
               <input type="radio" name="snap-choice" checked={preview === choice} onChange={() => onChoose(index)} />
-              {choice.name} · отклонение {Math.round(choice.deviationM)} м · {Math.round(choice.lengthM)} м
+              {snapCandidateLabel(choice)} · отклонение {Math.round(choice.deviationM)} м · {Math.round(choice.lengthM)} м
             </label>)}
             {preview && <p>{preview.partial ? 'Совпала часть участка. Остальное сохранится без привязки.' : 'Пунктиром показан предложенный путь.'}
               {' '}Длина: {Math.round(segment.lengthM)} → {Math.round(preview.lengthM)} м.</p>}

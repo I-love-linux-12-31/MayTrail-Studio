@@ -52,7 +52,7 @@ export function registerOsmIpc(): void {
       }
       const choices = await searchSegmentRoads(id as number, controller.signal, progress)
       assertUnlocked()
-      return mode === 'map' ? choices : choices.slice(0, 3)
+      return choices
     } finally {
       sender.removeListener('destroyed', stop)
       if (searches.get(senderId)?.controller === controller) searches.delete(senderId)

@@ -222,7 +222,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       setTool('select')
       return
     }
-    void searchSnap(selectedSegmentId, 'map')
+    void searchSnap(selectedSegmentId)
     return clearSnap
   }, [tool, selectedSegmentId, snapDisabledReason, searchSnap, clearSnap])
 
@@ -258,6 +258,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       }
       return saved
     })
+  }
+
+  function applySnapCandidate(candidate: SnapCandidate): void {
+    if (!selectedSegment) return
+    edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })
   }
 
   function deleteNode(id: number): void {
@@ -712,7 +717,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         {showRoads && <OsmRoadLayer satellite={satellite} />}
         {tool === 'snap' && !snapDisabledReason && selectedSegment && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && (
-          <SnapTargets geometryOf={snapLine} choices={snap.choices} onApply={candidate => edit(selectedSegment.segment.id, activeVariantId, { kind: 'applySnap', candidate })} />
+          <SnapTargets geometryOf={snapLine} choices={snap.choices} onApply={applySnapCandidate} />
         )}
         {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }]} dashed color="#db6718" theme={basemap.theme} />}
         {archiveTrack !== null && (
@@ -823,7 +828,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 onChoose={chooseSnap}
                 onSearch={() => void searchSnap(selectedSegment.segment.id)}
                 onCancel={clearSnap}
-                onApply={() => { if (preview) edit(selectedSegment.segment.id, active.variant.id, { kind: 'applySnap', candidate: preview }) }}
+                onApply={() => { if (preview) applySnapCandidate(preview) }}
                 onSkip={value => edit(selectedSegment.segment.id, active.variant.id, { kind: 'doNotSnap', value })}
                 canEditSurface={canEditSurface(selectedSegment.segment.id)}
                 onSurface={surface => changeSurface(selectedSegment, active.variant.id, surface)}
@@ -877,7 +882,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
               ) : explicitMove ? <span className="muted">Перетащите «{explicitMove.label}» · Esc — отмена</span>
                 : <span className="muted">{savingLine ? 'Сохранение…' : tool === 'line' && magnetic ? drawStatus : TOOLS[tool].hint}</span>}
               {tool === 'snap' && snap?.phase === 'error' && selectedSegmentId !== null && (
-                <Button small onClick={() => void searchSnap(selectedSegmentId, 'map')}>Повторить поиск</Button>
+                <Button small onClick={() => void searchSnap(selectedSegmentId)}>Повторить поиск</Button>
               )}
               {tool === 'line' && (
                 <label className="tool-hint__extra">

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
+import { snapCandidateLabel } from '@shared/osm'
 import type { LineString, Position } from '@shared/model'
 import { useMap } from '../../components/MapView'
 
@@ -57,7 +58,7 @@ export function SnapTargets<T extends { name: string; partial: boolean; points: 
       target.line.setStyle({ color: '#ff4f1f', weight: 3.5, opacity: 1 }).bringToFront()
       preview.setLatLngs(target.candidate.points.map(([lng, lat]) => L.latLng(lat, lng))).addTo(group).bringToFront()
       const label = document.createElement('span')
-      label.textContent = target.candidate.name + (target.candidate.partial ? ' · часть участка' : ' · весь участок')
+      label.textContent = snapCandidateLabel(target.candidate)
       tooltip.setContent(label)
     }
 

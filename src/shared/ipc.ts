@@ -302,7 +302,7 @@ export interface MayTrailApi {
   osmStatus(): Promise<OsmDownloadStatus>
   downloadOsm(district: District): Promise<OsmDownloadStatus>
   stopOsm(): Promise<OsmDownloadStatus>
-  findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void, mode?: 'map' | 'panel'): Promise<SnapCandidate[]>
+  findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void): Promise<SnapCandidate[]>
   cancelSnap(requestId: string): Promise<void>
 
   getAppInfo(): Promise<AppInfo>

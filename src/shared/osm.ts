@@ -55,3 +55,7 @@ export interface SnapCandidate {
   toM: number
   partial: boolean
 }
+
+export function snapCandidateLabel(candidate: { name: string; partial: boolean }): string {
+  return candidate.name + (candidate.partial ? ' · часть участка' : ' · весь участок')
+}

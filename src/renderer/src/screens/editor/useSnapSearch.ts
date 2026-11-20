@@ -20,7 +20,7 @@ export function useSnapSearch(routeId: number) {
     cancel()
     setSnap(null)
   }, [cancel])
-  const searchSnap = useCallback(async (segmentId: number, mode: 'panel' | 'map' = 'panel') => {
+  const searchSnap = useCallback(async (segmentId: number) => {
     cancel()
     const request = crypto.randomUUID()
     token.current = request
@@ -28,7 +28,7 @@ export function useSnapSearch(routeId: number) {
     try {
       const choices = await window.maytrail.findSnap(segmentId, request, progress => {
         if (token.current === request) setSnap({ segmentId, phase: 'loading', progress })
-      }, mode)
+      })
       if (token.current === request) setSnap({ segmentId, phase: 'ready', choices, selected: choices.length === 1 ? 0 : null })
     } catch (error) {
       if (token.current === request) setSnap({ segmentId, phase: 'error', message: describeError(error) })
