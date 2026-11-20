@@ -59,7 +59,7 @@ interface RouteLayersProps {
   details: RouteDetails
   variants: VariantLayer[]
   activeVariantId: number | null
-  selectedSegmentId: number | null
+  selectedSegmentIds: ReadonlySet<number>
   /** Скрытые варианты пунктиром (макет E9); иначе скрытые не рисуются. */
   showHiddenDashed: boolean
   /** Меняется при смене темы — цвета линий берутся из CSS-переменных. */
@@ -111,7 +111,7 @@ export function RouteLayers({
   details,
   variants,
   activeVariantId,
-  selectedSegmentId,
+  selectedSegmentIds,
   showHiddenDashed,
   theme,
   onSegmentClick,
@@ -183,9 +183,10 @@ export function RouteLayers({
       }
     }
 
-    // Подсветка выбранного участка — под линиями.
-    const selected = selectedSegmentId !== null ? segmentsById.get(selectedSegmentId) : undefined
-    if (selected) {
+    // Подсветка выбранных участков — под линиями.
+    for (const id of selectedSegmentIds) {
+      const selected = segmentsById.get(id)
+      if (!selected) continue
       L.polyline(
         selected.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng)),
         { color: resolveCssColor('var(--accent)'), weight: 12, opacity: 0.25, interactive: false }
@@ -221,6 +222,21 @@ export function RouteLayers({
     const nodesById = new Map(details.nodes.map(node => [node.id, node]))
     const active = variants.find(layer => layer.stats.variant.id === activeVariantId)
     const activeNodes = active?.stats.nodes ?? []
+    // Свободные концы отдельных видимых треков остаются видны и при выборе соседнего трека.
+    const labeledNodes = new Set(activeNodes.map(n => n.nodeId))
+    if (interactive) for (const layer of ordered) {
+      if (layer.hidden || layer === active) continue
+      const path = layer.stats.nodes
+      for (const [index, glyph] of [[0, 'С'], [path.length - 1, 'Ф']] as const) {
+        const node = nodesById.get(path[index]?.nodeId)
+        if (!node || labeledNodes.has(node.id)) continue
+        labeledNodes.add(node.id)
+        L.marker([node.lat, node.lng], { keyboard: false, interactive: false, opacity: 0.75,
+          title: `${path[index].label} · вариант ${layer.stats.letter}`,
+          icon: L.divIcon({ className: 'node-marker node-marker--edge', html: glyph, iconSize: [16, 16] })
+        }).addTo(group)
+      }
+    }
     activeNodes.forEach((nodeTime, position) => {
       const node = nodesById.get(nodeTime.nodeId)
       if (!node) return
@@ -274,7 +290,7 @@ export function RouteLayers({
       cleanups.forEach(cleanup => cleanup())
       group.remove()
     }
-  }, [interactive, differences, moveNodes, explicitMoveNodeId, moveSegments, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, differences, moveNodes, explicitMoveNodeId, moveSegments, map, details, variants, activeVariantId, selectedSegmentIds, showHiddenDashed, theme])
 
   return null
 }

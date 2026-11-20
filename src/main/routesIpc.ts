@@ -20,7 +20,7 @@ import { manageRoute, manageVariant } from './routeManagement'
 import { deleteEditorNode } from './nodeDeletion'
 import { moveEditorNode } from './routeTopology'
 import { editRouteSegment } from './segmentEditing'
-import { createEmptyRoute, drawRouteLine } from './routeDrawing'
+import { createEmptyRoute, writeDrawnLine } from './routeDrawing'
 import { readArchiveTrack, saveArchiveEdits, shiftArchiveTrack } from './archiveShift'
 import { getRouteDetails, getRouteSummaries } from './routeOverview'
 
@@ -44,9 +44,10 @@ export function registerRoutesIpc(): void {
     return details
   })
   handleProtected(IpcChannel.RoutesDrawLine, (_event, request) => {
-    const details = recordRouteEdit(parseRouteId(request), () => drawRouteLine(request))
+    let drawnVariantId: number
+    const details = recordRouteEdit(parseRouteId(request), () => { drawnVariantId = writeDrawnLine(request).variantId })
     prefetchRouteRoads(details, false)
-    return details
+    return { ...details, drawnVariantId: drawnVariantId! }
   })
   handleProtected(IpcChannel.RoutesManage, (_event, request) =>
     manageRoute(parseRouteId(request), request as Record<string, unknown>))

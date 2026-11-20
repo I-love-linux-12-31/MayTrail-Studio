@@ -207,8 +207,11 @@ export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
   for (const chain of tracedWayChains(ways, segment.geometry.coordinates, tolerance, samplePoints)) {
     if (addChain(chain)) break
   }
-  return [...candidates.values()].filter(c => osmId === undefined || c.osmId === osmId)
-    .map(c => c.startConnector || c.endConnector ? { ...c, partial: true } : c).sort(compareMatches)
+  const best = [...candidates.values()]
+    .map(c => c.startConnector || c.endConnector ? { ...c, partial: true } : c)
+    .sort((a, b) => a.deviationM - b.deviationM || compareMatches(a, b) || a.osmId.localeCompare(b.osmId))
+    .slice(0, 3)
+  return osmId === undefined ? best : best.filter(c => c.osmId === osmId)
 }
 
 export function compareMatches(a: LineMatch, b: LineMatch): number {

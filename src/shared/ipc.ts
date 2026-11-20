@@ -177,6 +177,8 @@ export interface NewRouteRequest {
 
 export interface DrawLineRequest {
   edges?: (WayEdge | null)[]
+  endNodeId?: number
+  endVariantId?: number
   branch?: BranchAnchor
   routeId: number
   existingVariantCount: number
@@ -323,7 +325,7 @@ export interface MayTrailApi {
   /** При отсутствии назначения сохраняет маршруты в архив. */
   importGpxFiles(paths: string[], year: number, destination?: GpxDestination): Promise<GpxImportReport>
   createEmptyRoute(request: NewRouteRequest): Promise<number>
-  drawRouteLine(request: DrawLineRequest): Promise<EditorDetails>
+  drawRouteLine(request: DrawLineRequest): Promise<EditorDetails & { drawnVariantId: number }>
   openRouteEditor(routeId: number): Promise<EditorDetails>
   manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
   deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<EditorDetails>

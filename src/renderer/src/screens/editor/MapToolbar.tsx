@@ -34,18 +34,35 @@ interface MapToolbarProps {
   snapDisabledReason?: string
   onSelect: (tool: ToolId) => void
   onUndo: () => void
+  onVariantShortcut?: (shortcut: string, target: EventTarget | null) => boolean
+  onSelectAll?: () => void
   onDeleteSegment?: () => void
   onRedo: () => void
   canUndo: boolean
   canRedo: boolean
 }
 
-export function MapToolbar({ tools, magneticLine, onToggleTrailSnap, active, snapDisabledReason, onSelect, onUndo, onRedo, onDeleteSegment, canUndo, canRedo }: MapToolbarProps) {
+export function MapToolbar({ tools, magneticLine, onToggleTrailSnap, active, snapDisabledReason, onSelect, onUndo, onRedo, onSelectAll, onVariantShortcut, onDeleteSegment, canUndo, canRedo }: MapToolbarProps) {
   // Горячие клавиши инструментов — когда фокус не в поле ввода.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.altKey || isTyping(event.target) || document.querySelector('[aria-modal="true"], [role="menu"]')) return
+      if (event.defaultPrevented || event.isComposing || event.altKey || isTyping(event.target) || document.querySelector('[aria-modal="true"]')) return
+      if (onVariantShortcut && !event.shiftKey) {
+        const shortcuts: Record<string, string> = event.ctrlKey || event.metaKey
+          ? { KeyD: 'Ctrl+D', KeyE: 'Ctrl+E' } : { F2: 'F2', KeyH: 'H' }
+        const shortcut = shortcuts[event.code]
+        if (shortcut && (event.repeat || onVariantShortcut(shortcut, event.target))) {
+          event.preventDefault()
+          return
+        }
+      }
+      if (document.querySelector('[role="menu"]')) return
       if (event.ctrlKey || event.metaKey) {
+        if (event.code === 'KeyA' && !event.shiftKey && onSelectAll) {
+          event.preventDefault()
+          if (!event.repeat) onSelectAll()
+          return
+        }
         const undo = event.code === 'KeyZ' && !event.shiftKey
         const redo = event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey)
         if ((undo && canUndo) || (redo && canRedo)) {
@@ -76,7 +93,7 @@ export function MapToolbar({ tools, magneticLine, onToggleTrailSnap, active, sna
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tools, active, onToggleTrailSnap, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo, onDeleteSegment])
+  }, [tools, active, onToggleTrailSnap, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo, onSelectAll, onVariantShortcut, onDeleteSegment])
 
   return (
     <div className="map-toolbar" role="toolbar" aria-label="Инструменты">

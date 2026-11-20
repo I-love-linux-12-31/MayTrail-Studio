@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { RouteSummary } from '@shared/ipc'
+import { RenameRouteDialog } from '../../components/RenameRouteDialog'
 import { ActionDialog } from '../../components/ActionDialog'
 import type { Route } from '@shared/model'
 import { Icon } from '../../components/Icon'
@@ -24,7 +25,7 @@ export function RoutesScreen() {
   const [dialog, setDialog] = useState<'new' | 'importWork' | 'importArchive' | null>(null)
   const [yearTarget, setYearTarget] = useState<Route | null>(null)
   const [source, setSource] = useState<Route>()
-  const [action, setAction] = useState<{ kind: 'rename' | 'archive' | 'delete'; route: Route } | null>(null)
+  const [action, setAction] = useState<{ kind: 'rename'; route: Route } | { kind: 'archive' | 'delete'; route: Route } | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   const load = useCallback(() => {
@@ -195,18 +196,18 @@ export function RoutesScreen() {
           await window.maytrail.manageRoute(yearTarget.id, { kind: 'year', year: Number(value) })
           load()
         }}><p>{yearTarget.name}</p></ActionDialog>}
-      {action && <ActionDialog
+      {action?.kind === 'rename' && <RenameRouteDialog route={action.route} onSaved={load} onClose={() => setAction(null)} />}
+      {action && action.kind !== 'rename' && <ActionDialog
         title={action.kind === 'delete'
           ? (action.route.isArchive ? 'Удалить трек из архива?' : 'Удалить маршрут?')
-          : (action.kind === 'archive' ? 'Перенести маршрут в архив?' : 'Переименовать маршрут')}
-        submitLabel={action.kind === 'delete' ? 'Удалить' : action.kind === 'archive' ? 'Перенести' : 'Сохранить'}
-        initialName={action.kind === 'rename' ? action.route.name : undefined}
+          : 'Перенести маршрут в архив?'}
+        submitLabel={action.kind === 'delete' ? 'Удалить' : 'Перенести'}
         onClose={() => setAction(null)}
-        onSubmit={async name => {
-          await window.maytrail.manageRoute(action.route.id, action.kind === 'rename' ? { kind: 'rename', name } : { kind: action.kind })
+        onSubmit={async () => {
+          await window.maytrail.manageRoute(action.route.id, { kind: action.kind })
           load()
         }}>
-        {action.kind !== 'rename' && <p>{action.route.name} · {action.route.year}</p>}
+        <p>{action.route.name} · {action.route.year}</p>
       </ActionDialog>}
       {(dialog === 'importWork' || dialog === 'importArchive') && (
         <GpxImportDialog

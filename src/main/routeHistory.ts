@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto'
 import type { EditorDetails } from '@shared/ipc'
 import { openDatabase } from './database'
-import { bboxOf, parseLineString } from './repository'
+import { bboxOf, getRoute, listVariantsByRoute, listVariantSegments, parseLineString } from './repository'
+import { saveVariantParts, partsAfterDeletion } from './routeTopology'
 import { getRouteDetails } from './routeOverview'
 
 const tables = {
@@ -60,6 +61,16 @@ export function openRouteEditor(routeId: number): EditorDetails {
   undo = []
   redo = []
   route = routeId
+  if (!getRoute(routeId)?.isArchive) {
+    const repairs = listVariantsByRoute(routeId).filter(v => v.status === 'draft').map(variant => {
+      const links = listVariantSegments(variant.id)
+      const parts = partsAfterDeletion(links)
+      return { variant, parts, changed: parts.length > 1 || parts[0]?.[0] !== links[0]?.segmentId }
+    }).filter(item => item.changed)
+    if (repairs.length) return recordRouteEdit(routeId, () => {
+      for (const { variant, parts } of repairs) saveVariantParts(variant, parts)
+    })
+  }
   return editorDetails(routeId)
 }
 

@@ -1,4 +1,4 @@
-import type { RouteDetails } from '@shared/ipc'
+import { variantSteps } from '@shared/variantPath'
 import { projectOnEdge } from '@shared/magneticLine'
 import { isPosition, type OsmWay, type Surface } from '@shared/model'
 import { openDatabase } from './database'
@@ -8,7 +8,9 @@ import {
   createRoute,
   createSegment,
   createVariant,
+  deleteVariant,
   getRoute,
+  listNodesByRoute,
   listVariantsByRoute,
   polylineLengthM,
   setVariantSegments
@@ -41,8 +43,56 @@ export function createEmptyRoute(request: unknown): number {
   })()
 }
 
+/** Ссылки на участки назначения в направлении прохода через выбранный узел. */
+function continuation(routeId: number, branch: ReturnType<typeof branchPrefix>, endNodeId: number, endVariantId: unknown) {
+  const details = getRouteDetails(routeId)
+  const target = details.variants.find(v => v.id === endVariantId)
+  if (!target) throw new Error('Вариант назначения изменился')
+  const byId = new Map(details.segments.map(s => [s.id, s]))
+  const steps = variantSteps(target.segmentIds.map(id => byId.get(id)!))
+  const departure = steps.findIndex(step => step.start === endNodeId)
+  const arrival = steps.findIndex(step => step.end === endNodeId)
+  if (arrival < 0 && departure < 0) throw new Error('Конечный узел больше не входит в выбранный вариант')
+  // Две соседние части могут уже находиться в одном импортированном или ранее сохранённом варианте.
+  if (target.status === 'draft' && branch.variantId === target.id && branch.extendVariantId === undefined) {
+    const index = branch.prefix.length
+    const beforeGap = steps[index - 1], afterGap = steps[index]
+    if (beforeGap && afterGap?.beginsPart &&
+        ((beforeGap.end === branch.node.id && afterGap.start === endNodeId) ||
+         (beforeGap.end === endNodeId && afterGap.start === branch.node.id))) {
+      return { ids: target.segmentIds.slice(index), bridge: { variantId: target.id, reverse: afterGap.start === branch.node.id } }
+    }
+  }
+  const atStart = steps[0].start === endNodeId
+  const atFinish = steps.at(-1)!.end === endNodeId
+  const sourceNodes = new Set(branch.prefix.flatMap(id => {
+    const segment = byId.get(id)!
+    return [segment.startNodeId, segment.endNodeId]
+  }))
+  const joinTracks = branch.extendVariantId !== undefined && target.status === 'draft' && atStart !== atFinish
+    && steps.every((step, i) => (!i || !step.beginsPart) && !sourceNodes.has(step.start) && !sourceNodes.has(step.end))
+
+  if (joinTracks) {
+    const reverse = branch.prepend ? !atFinish : !atStart
+    return { ids: reverse ? [...target.segmentIds].reverse() : target.segmentIds, absorb: target.id }
+  }
+  // При ответвлении используем общий остаток пути до его финиша. Вариант назначения остаётся самостоятельным.
+  let ids: number[] = []
+  if (branch.prepend && arrival >= 0) {
+    let from = arrival
+    while (from > 0 && !steps[from].beginsPart) from--
+    ids = target.segmentIds.slice(from, arrival + 1)
+  } else if (!branch.prepend && departure >= 0) {
+    let to = departure + 1
+    while (to < steps.length && !steps[to].beginsPart) to++
+    ids = target.segmentIds.slice(departure, to)
+  }
+  const used = new Set(branch.prefix)
+  return { ids: ids.some(id => used.has(id)) ? [] : ids }
+}
+
 /** Рисование сохраняется одним действием, в новом варианте или в конце существующего. До этого вся линия живёт на карте. */
-export function drawRouteLine(request: unknown): RouteDetails {
+export function writeDrawnLine(request: unknown) {
   if (!isRecord(request) || typeof request.routeId !== 'number' || !Number.isSafeInteger(request.routeId)) {
     throw new Error('Не указан маршрут')
   }
@@ -94,12 +144,20 @@ export function drawRouteLine(request: unknown): RouteDetails {
         else run.parts.push({ osmId: way.osmId, surface: way.surface, endIndex })
       }
     }
+    const endPoint = points.at(-1)!
+    const endNode = request.endNodeId === undefined ? undefined
+      : listNodesByRoute(routeId).find(node => node.id === request.endNodeId)
+    if (request.endNodeId !== undefined && (!endNode || endNode.lng !== endPoint[0] || endNode.lat !== endPoint[1])) {
+      throw new Error('Конечный узел изменился. Выберите его заново')
+    }
     const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0])
+    const target = branch && endNode && request.endVariantId !== undefined
+      ? continuation(routeId, branch, endNode.id, request.endVariantId) : undefined
     let start = branch?.node ?? createNode(routeId, lat, lng)
-    const ids = [...(branch?.prefix ?? [])]
+    const drawn: number[] = []
     for (const run of runs) {
       const [endLng, endLat] = points[run.end]
-      const end = createNode(routeId, endLat, endLng)
+      const end = endNode && run === runs.at(-1) ? endNode : createNode(routeId, endLat, endLng)
       const coordinates = points.slice(run.start, run.end + 1)
       const lengthM = polylineLengthM(coordinates)
       const segment = createSegment({
@@ -107,12 +165,25 @@ export function drawRouteLine(request: unknown): RouteDetails {
         lengthM, doNotSnap: route.doNotSnap
       })
       if (run.parts.length) bindSegmentWays(segment.id, coordinates, run.parts)
-      ids.push(segment.id)
+      drawn.push(segment.id)
       start = end
     }
-    const variantId = branch?.extendVariantId ?? createVariant({ routeId }).id
+    const existing = branch?.prefix ?? []
+    const adjoining = target?.ids ?? []
+    if (branch?.prepend || target?.bridge?.reverse) drawn.reverse()
+    const ids = branch?.prepend ? [...adjoining, ...drawn, ...existing] : [...existing, ...drawn, ...adjoining]
+    let variantId = target?.bridge?.variantId ?? branch?.extendVariantId ?? createVariant({ routeId }).id
+    if (target?.absorb !== undefined) {
+      const older = Math.min(variantId, target.absorb)
+      deleteVariant(Math.max(variantId, target.absorb))
+      variantId = older
+    }
     setVariantSegments(variantId, ids)
     db.prepare("UPDATE route SET updated_at = datetime('now') WHERE id = ?").run(routeId)
-    return getRouteDetails(routeId)
+    return { routeId, variantId }
   })()
+}
+
+export function drawRouteLine(request: unknown) {
+  return getRouteDetails(writeDrawnLine(request).routeId)
 }

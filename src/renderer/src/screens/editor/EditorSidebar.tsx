@@ -15,7 +15,7 @@ interface EditorSidebarProps {
   details: RouteDetails | null
   variants: VariantLayer[]
   active: VariantStats | null
-  selectedSegmentId: number | null
+  selectedSegmentIds: ReadonlySet<number>
   online: boolean
   onBack: () => void
   onRouteMenu: (element: HTMLElement) => void
@@ -37,7 +37,7 @@ const STATE_ICON: Record<SegmentState, { icon: IconName; title: string; tone: st
 }
 
 export function EditorSidebar(props: EditorSidebarProps) {
-  const { details, variants, active, selectedSegmentId, online } = props
+  const { details, variants, active, selectedSegmentIds, online } = props
 
   const { map, isCurrent } = useMap()
 
@@ -96,6 +96,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
             return (
               <div
                 key={variant.id}
+                data-variant-id={variant.id}
                 role="button"
                 tabIndex={0}
                 className={`variant-row${isActive ? ' variant-row--active' : ''}${layer.hidden ? ' variant-row--hidden' : ''}`}
@@ -157,7 +158,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
               <SegmentRow
                 key={segment.segment.id}
                 segment={segment}
-                selected={segment.segment.id === selectedSegmentId}
+                selected={selectedSegmentIds.has(segment.segment.id)}
                 onSelect={() => props.onSelectSegment(segment.segment.id)}
                 onShowOnMap={() => focusLines([segment.segment.geometry])}
                 onMenu={(x, y) => props.onSegmentMenu(segment.segment.id, x, y)}
@@ -213,7 +214,9 @@ function SegmentRow({
   return (
     <button
       type="button"
+      id={`editor-segment-${segment.segment.id}`}
       className={`segment-row${selected ? ' segment-row--selected' : ''}`}
+      aria-pressed={selected}
       title="Двойной щелчок — показать участок целиком"
       onClick={onSelect}
       onDoubleClick={onShowOnMap}

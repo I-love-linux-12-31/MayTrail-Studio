@@ -2,7 +2,7 @@ import { isPosition } from '@shared/model'
 import { applyVertexEdit, isSegmentEdgeIndex } from '@shared/vertexEditing'
 import { openDatabase } from './database'
 import {
-  deleteSegment, deleteVariant, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
+  deleteSegment, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
   updateSegment
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
@@ -10,7 +10,7 @@ import { recordRouteEdit } from './routeHistory'
 import { applySnap, removeOsmSurfaces } from './osm/snapping'
 import { editSurface, resetOsmSurface } from './surfaceEditing'
 import { shiftEditorSegment } from './routeMovement'
-import { splitSegment } from './routeTopology'
+import { partsAfterDeletion, saveVariantParts, splitSegment } from './routeTopology'
 
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
   return recordRouteEdit(routeId, () => {
@@ -37,7 +37,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
         db.prepare(`DELETE FROM node WHERE id IN (?, ?) AND route_id = ? AND NOT EXISTS
           (SELECT 1 FROM segment WHERE start_node_id = node.id OR end_node_id = node.id)`).run(segment.startNodeId, segment.endNodeId, routeId)
       }
-      if (active && listVariantSegments(active.id).length === 0) deleteVariant(active.id)
+      if (active) saveVariantParts(active, partsAfterDeletion(listVariantSegments(active.id)))
       return
     }
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')

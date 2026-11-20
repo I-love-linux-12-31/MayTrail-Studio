@@ -1,9 +1,10 @@
 import type { SegmentDetails } from '@shared/ipc'
 import { hadSnap, isPosition, type Position } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
+import { saveVariantParts } from './routeTopology'
 import { getRouteDetails } from './routeOverview'
-import { createNode, createSegment, createSurface, createVariant, deleteNode, deleteSegment, deleteSurface,
-  deleteVariant, polylineLengthM, setVariantSegments, updateSegment } from './repository'
+import { createNode, createSegment, createSurface, deleteNode, deleteSegment, deleteSurface,
+  polylineLengthM, updateSegment } from './repository'
 
 /** Сохраняем ручную разметку только на сохранившейся части исходной линии. */
 function copySurfaces(source: SegmentDetails, target: number, from: number, to: number, offset = 0, reverse = false) {
@@ -100,8 +101,7 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
   }
   for (const { variant, parts } of groups) {
     const lines = parts.map(part => part.filter(id => !removed.has(id))).filter(part => part.length)
-    if (!lines.length) deleteVariant(variant.id)
-    lines.forEach((ids, index) => setVariantSegments(index === 0 ? variant.id : createVariant({ routeId }).id, ids))
+    saveVariantParts(variant, lines)
   }
   const used = new Set(getRouteDetails(routeId).segments.flatMap(s => [s.startNodeId, s.endNodeId]))
   for (const id of touchedNodes) if (!used.has(id)) deleteNode(id)

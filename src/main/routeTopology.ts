@@ -1,16 +1,43 @@
-import type { Node, Position, Segment, Variant } from '@shared/model'
+import type { Node, Position, Segment, Variant, VariantSegment } from '@shared/model'
 import { isPosition } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { sliceBindings } from './osm/segmentBindings'
 import { writeMovedNodes } from './routeMovement'
 import { getRouteDetails } from './routeOverview'
 import {
-  createNode, createSegment, createSurface, deleteSurface, getSegment,
+  createNode, createSegment, createSurface, createVariant, deleteVariant, deleteSurface, getSegment,
   listSurfacesBySegment, listVariantSegments, polylineLengthM, setVariantSegments, updateSegment, updateVariant
 } from './repository'
 
 function same(a: Position, b: Position): boolean {
   return a[0] === b[0] && a[1] === b[1]
+}
+
+export function saveVariantParts(variant: Variant, parts: number[][]): void {
+  if (!parts.length) deleteVariant(variant.id)
+  parts.forEach((ids, index) => {
+    const id = index === 0 ? variant.id : createVariant({ routeId: variant.routeId }).id
+    setVariantSegments(id, ids)
+  })
+}
+
+/** Пропущенная позиция остаётся после удаления участка. Разрывы исходного GPX имеют последовательные позиции. */
+export function partsAfterDeletion(links: VariantSegment[]): number[][] {
+  if (!links.length) return []
+  const ids = links.map(link => link.segmentId)
+  if (!links.some((link, i) => i > 0 && link.position > links[i - 1].position + 1)) return [ids]
+  const segments = ids.map(id => getSegment(id)!)
+  const steps = variantSteps(segments)
+  const parts: number[][] = [[]]
+  links.forEach((link, i) => {
+    if (i && steps[i].beginsPart && link.position > links[i - 1].position + 1) parts.push([])
+    parts.at(-1)!.push(link.segmentId)
+  })
+  // У кольцевого трека после разреза две стороны по-прежнему соединены через прежний старт.
+  if (parts.length > 1 && steps[0].start === steps.at(-1)!.end) {
+    parts[0] = [...parts.pop()!, ...parts[0]]
+  }
+  return parts
 }
 
 export function splitSegment(segment: Segment, owners: Variant[], index: number, point: Position) {
@@ -52,14 +79,14 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
 }
 
 /** Ответвление наследует ссылки на участки исходного варианта вплоть до выбранного узла. */
-export function branchPrefix(routeId: number, anchor: unknown, start: Position): { node: Node; prefix: number[]; extendVariantId?: number } {
+export function branchPrefix(routeId: number, anchor: unknown, start: Position): { variantId: number; node: Node; prefix: number[]; extendVariantId?: number; prepend?: boolean } {
   const details = getRouteDetails(routeId)
   if (!anchor || typeof anchor !== 'object') throw new Error('Не выбран узел ответвления')
   const { variantId, nodeId, index } = anchor as Record<string, unknown>
   const variant = details.variants.find(v => v.id === variantId)
   if (!variant) throw new Error('Не найден исходный вариант')
   const extend = 'extend' in anchor && anchor.extend === true
-  if (extend && (variant.status !== 'draft' || 'segmentId' in anchor)) throw new Error('Продолжить можно только черновик с его финиша')
+  if (extend && (variant.status !== 'draft' || 'segmentId' in anchor)) throw new Error('Продолжить можно только черновик с одного из его концов')
   if ('segmentId' in anchor) {
     const { segmentId, edgeIndex, expected } = anchor as Record<string, unknown>
     const segment = details.segments.find(s => s.id === segmentId)
@@ -74,7 +101,7 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position):
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
     const { node } = splitSegment(segment, owners, edgeIndex, start)
     const prefix = listVariantSegments(variant.id).slice(0, position + 1).map(link => link.segmentId)
-    return { node, prefix }
+    return { variantId: variant.id, node, prefix }
   }
   const node = details.nodes.find(n => n.id === nodeId)
   if (!node || typeof index !== 'number' || !Number.isInteger(index)) throw new Error('Не найден узел варианта')
@@ -82,10 +109,11 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position):
   const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!))
   if ((ids[index]?.start !== node.id && ids[index - 1]?.end !== node.id) || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
   if (extend) {
+    if (index === 0 && ids[0]?.start === node.id) return { variantId: variant.id, node, prefix: variant.segmentIds, extendVariantId: variant.id, prepend: true }
     if (index !== ids.length || ids.at(-1)?.end !== node.id) throw new Error('Финиш варианта изменился')
-    return { node, prefix: variant.segmentIds, extendVariantId: variant.id }
+    return { variantId: variant.id, node, prefix: variant.segmentIds, extendVariantId: variant.id }
   }
-  return { node, prefix: variant.segmentIds.slice(0, index) }
+  return { variantId: variant.id, node, prefix: variant.segmentIds.slice(0, index) }
 }
 
 export function moveEditorNode(routeId: number, req: Record<string, unknown>): void {

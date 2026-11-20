@@ -28,6 +28,7 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 import { CompareVariantsDialog } from './CompareVariantsDialog'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
 import { VertexHandles } from './VertexHandles'
+import { RenameRouteDialog } from '../../components/RenameRouteDialog'
 import { ActionDialog } from '../../components/ActionDialog'
 import { SnapTargets } from './SnapTargets'
 import { OsmRoadLayer } from './OsmRoadLayer'
@@ -51,9 +52,12 @@ type MoveTarget = { nodeId: number; variantId: number; label: string }
 
 const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
 
-type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab; differences?: boolean; comparisonIds?: number[] } | null
+const NO_SEGMENTS: ReadonlySet<number> = new Set()
+
+type RightPanel = { kind: 'segment' } | { kind: 'wholeVariant'; variantId: number } | { kind: 'stats'; tab: StatsTab; differences?: boolean; comparisonIds?: number[] } | null
 
 type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: number; title: string }
+  | { kind: 'renameRoute' }
   | { kind: 'compare'; initialIds: number[] }
   | { kind: 'surface'; segment: SegmentStats; variantId: number; whole?: Surface; approved?: VariantLayer }
   | { kind: 'move'; move: NodeMove }
@@ -152,6 +156,17 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const activeLayer = variantLayers.find(layer => layer.stats.variant.id === activeVariantId) ?? null
   const active = activeLayer?.stats ?? null
   const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
+  const selectedIds = useMemo(() => {
+    if (rightPanel?.kind === 'wholeVariant') {
+      return active?.variant.id === rightPanel.variantId ? new Set(active.variant.segmentIds) : NO_SEGMENTS
+    }
+    return selectedSegmentId === null ? NO_SEGMENTS : new Set([selectedSegmentId])
+  }, [rightPanel, active, selectedSegmentId])
+
+  useEffect(() => {
+    if (rightPanel?.kind === 'wholeVariant' && rightPanel.variantId !== activeVariantId) setRightPanel(null)
+  }, [rightPanel, activeVariantId])
+
   const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
 
   const branchStarts = useMemo<Extract<BranchStart, { nodeId: number }>[]>(() => {
@@ -163,20 +178,24 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }, [details, active])
 
-  const drawingStarts = useMemo(() => {
-    if (!details) return []
-    const starts: BranchStart[] = []
-    const nodes = new Map(details.nodes.map(node => [node.id, node]))
+  const drawingEnds = useMemo(() => {
+    const nodes = new Map(details?.nodes.map(node => [node.id, node]))
     const ordered = [activeLayer, ...variantLayers.filter(layer => layer !== activeLayer)]
-    for (const layer of ordered) {
-      const finish = layer?.stats.nodes.at(-1)
-      if (!layer || layer.hidden || !finish) continue
-      const node = nodes.get(finish.nodeId)!
-      starts.push({ extend: true, variantId: layer.stats.variant.id, nodeId: node.id, index: finish.prefixLength,
-        point: [node.lng, node.lat], label: layer.stats.letter, locked: layer.stats.variant.status !== 'draft' })
-    }
-    return starts.concat(activeLayer?.hidden ? [] : branchStarts)
-  }, [details, activeLayer, variantLayers, branchStarts])
+    return ordered.flatMap(layer => {
+      if (!layer || layer.hidden) return []
+      return layer.stats.nodes.map((step, index, path) => {
+        const node = nodes.get(step.nodeId)!
+        return { nodeId: node.id, variantId: layer.stats.variant.id, index: step.prefixLength,
+          point: [node.lng, node.lat] as Position, terminal: index === 0 || index === path.length - 1,
+          label: layer.stats.letter, locked: layer.stats.variant.status !== 'draft' }
+      })
+    }).sort((a, b) => Number(b.terminal) - Number(a.terminal))
+  }, [details, activeLayer, variantLayers])
+
+  const drawingStarts = useMemo(() => drawingEnds.filter(end => end.terminal)
+    .map(end => ({ ...end, extend: true as const })), [drawingEnds])
+  const lineStarts = useMemo(() => [...drawingStarts, ...(activeLayer?.hidden ? [] : branchStarts)],
+    [drawingStarts, activeLayer, branchStarts])
 
   const preview = tool !== 'snap' && rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
     ? snap.choices[snap.selected] : null
@@ -443,11 +462,19 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       (variantId === null || details.variants.find(v => v.id === variantId)?.status === 'draft')
   }
 
+  function selectWholeVariant(variantId: number): void {
+    chooseTool('select')
+    setActiveVariantId(variantId)
+    if (hidden.has(variantId)) toggleHidden(variantId)
+    setLayersOpen(false)
+    setSelectedSegmentId(null)
+    setRightPanel({ kind: 'wholeVariant', variantId })
+  }
+
   function segmentMenu(segmentId: number, variantId: number | null, hit?: LineHit): MenuEntry[] {
     const variant = variantLayers.find(layer => layer.stats.variant.id === variantId)?.stats
     const segment = variant?.segments.find(item => item.segment.id === segmentId)
     const title = segment !== undefined ? `Участок ${segment.fromLabel} → ${segment.toLabel}` : 'Участок'
-    const stub = (feature: string) => () => toasts.notImplemented(feature)
     return [
       { kind: 'title', label: title },
       { label: 'Вставить точку здесь', icon: 'circleDot', disabled: !writable(segmentId), onSelect: () => {
@@ -487,13 +514,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         ]
       },
       { kind: 'separator' },
-      { label: 'Выделить весь вариант', icon: 'route', shortcut: 'Ctrl+A', onSelect: stub('Выделить весь вариант') },
+      { label: 'Выделить весь вариант', icon: 'route', shortcut: 'Ctrl+A', disabled: !variant || tool === 'line' || editPending,
+        onSelect: () => { if (variant) selectWholeVariant(variant.variant.id) } },
       {
         label: 'Показать в списке участков',
         icon: 'barChart',
         onSelect: () => {
-          setSelectedSegmentId(segmentId)
-          setRightPanel({ kind: 'segment' })
+          selectSegment(segmentId, variantId)
+          requestAnimationFrame(() => {
+            const row = document.getElementById(`editor-segment-${segmentId}`)
+            row?.scrollIntoView({ block: 'nearest' })
+            row?.focus({ preventScroll: true })
+          })
         }
       },
       { kind: 'separator' },
@@ -519,7 +551,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         disabled: active === null,
         onSelect: () => setRightPanel({ kind: 'stats', tab: 'variant' })
       },
-      { label: 'Переименовать', icon: 'pencil', onSelect: () => toasts.notImplemented('Переименовать маршрут') },
+      { label: 'Переименовать', icon: 'pencil', disabled: !details, onSelect: () => setDialog({ kind: 'renameRoute' }) },
       { kind: 'separator' },
       { label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock },
       { label: 'Закрыть маршрут', icon: 'chevronLeft', onSelect: () => workspace.navigate({ name: 'routes' }) }
@@ -527,6 +559,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   }
 
   function toggleHidden(variantId: number): void {
+    if (rightPanel?.kind === 'wholeVariant' && rightPanel.variantId === variantId) setRightPanel(null)
     setHidden(current => {
       const next = new Set(current)
       if (next.has(variantId)) next.delete(variantId)
@@ -535,10 +568,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }
 
-  const finishLine = useCallback((saved: EditorDetails, extendedVariantId?: number) => {
+  const finishLine = useCallback((saved: EditorDetails, drawnVariantId: number) => {
     setDetails(saved)
-    const variant = saved.variants[saved.variants.length - 1]
-    setActiveVariantId(extendedVariantId ?? variant.id)
+    setActiveVariantId(drawnVariantId)
     setSelectedSegmentId(null)
     setTool('select')
     toasts.show({ kind: 'success', text: 'Сохранено' })
@@ -562,7 +594,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         toasts.show({ text: 'Для правки откройте рабочий маршрут' })
         return
       }
-      if (next === 'line' || rightPanel?.kind === 'stats') setRightPanel(null)
+      if (next === 'line' || rightPanel?.kind === 'stats' || rightPanel?.kind === 'wholeVariant') setRightPanel(null)
       setLayersOpen(false)
     }
     setMoveTarget(nodeToMove)
@@ -576,7 +608,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     if (['line', 'point', 'node', 'split', 'move'].includes(tool)) return
     if (tool === 'snap') return
     setLayersOpen(false)
-    if (rightPanel?.kind === 'segment') {
+    if (rightPanel?.kind === 'segment' || rightPanel?.kind === 'wholeVariant') {
       setRightPanel(null)
       setSelectedSegmentId(null)
     }
@@ -617,7 +649,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       >
         {tool === 'line' && details !== null && (
           <LineDrawing magnetic={magnetic} tolerance={settings?.snapToleranceM ?? 25} onStatus={setDrawStatus}
-            starts={newVariantOnly ? branchStarts : drawingStarts}
+            ends={drawingEnds}
+            starts={newVariantOnly ? branchStarts : lineStarts}
             onAnchor={setBranchStart}
             initialStart={branchStart}
             routeId={routeId}
@@ -685,7 +718,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             details={details}
             variants={highlightComparison ? compared : variantLayers}
             activeVariantId={activeVariantId}
-            selectedSegmentId={rightPanel?.kind === 'segment' ? selectedSegmentId : null}
+            selectedSegmentIds={rightPanel?.kind === 'wholeVariant' || rightPanel?.kind === 'segment' ? selectedIds : NO_SEGMENTS}
             showHiddenDashed={showHiddenDashed}
             theme={basemap.theme}
             onSegmentClick={(id, variantId, hit) => {
@@ -735,7 +768,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           details={details}
           variants={variantLayers}
           active={active}
-          selectedSegmentId={selectedSegmentId}
+          selectedSegmentIds={selectedIds}
           online={online}
           onBack={() => workspace.navigate({ name: 'routes' })}
           onRouteMenu={element => menu.openBelow(element, routeMenu())}
@@ -758,6 +791,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             snapDisabledReason={snapDisabledReason}
             active={tool}
             onSelect={chooseTool}
+            onVariantShortcut={(shortcut, target) => {
+              if (!active || tool === 'line' || savingLine || editPending || dialog) return false
+              const row = target instanceof Element ? target.closest<HTMLElement>('.variant-row') : null
+              const entries = menu.menu?.entries ?? variantMenu(row ? Number(row.dataset.variantId) : active.variant.id)
+              const item = entries.find(entry => !entry.kind && entry.shortcut === shortcut)
+              if (!item || item.kind || item.disabled || !item.onSelect) return false
+              menu.close()
+              item.onSelect()
+              return true
+            }}
+            onSelectAll={active?.segments.length && tool !== 'line' && !editPending
+              ? () => selectWholeVariant(active.variant.id) : undefined}
             onDeleteSegment={selectedSegment && rightPanel?.kind === 'segment' && !layersOpen && tool !== 'line' &&
               canDeleteSegment(activeVariantId) && !editPending
               ? () => edit(selectedSegment.segment.id, activeVariantId, { kind: 'deleteSegment' }) : undefined}
@@ -933,6 +978,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       )}
       {dialog?.kind === 'move' && details && <MoveNodeDialog move={dialog.move} details={details}
         onSaved={saved => { acceptChanges(saved); afterNodeMove(saved, dialog.move.nodeId) }} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'renameRoute' && details && <RenameRouteDialog route={details.route}
+        onClose={() => setDialog(null)} onSaved={async () => {
+          const fresh = await window.maytrail.getRouteDetails(routeId)
+          setDetails(current => current && { ...current, route: fresh.route })
+        }} />}
       {dialog?.kind === 'variant' && <ActionDialog
         title={dialog.action === 'rename' ? 'Переименовать вариант' : dialog.action === 'archive' ? 'Перевести вариант в архив?' : 'Удалить вариант?'}
         focusSubmit={dialog.action === 'delete'}

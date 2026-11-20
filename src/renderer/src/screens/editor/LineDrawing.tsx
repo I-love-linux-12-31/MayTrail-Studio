@@ -15,13 +15,14 @@ interface LineDrawingProps {
   tolerance: number
   onStatus: (message: string) => void
   onAnchor: (anchor: BranchStart) => void
+  ends: { nodeId: number; variantId: number; point: Position }[]
   starts: BranchStart[]
   initialStart: BranchStart | null
   routeId: number
   existingVariantCount: number
   speed: number
   onSaving: (saving: boolean) => void
-  onSaved: (details: EditorDetails, extendedVariantId?: number) => void
+  onSaved: (details: EditorDetails, drawnVariantId: number) => void
 }
 
 /** Черновые точки принадлежат инструменту, поэтому смена подложки их сохраняет, а Esc удаляет. */
@@ -31,9 +32,10 @@ export function LineDrawing(props: LineDrawingProps) {
   const pointsRef = useRef<L.LatLng[]>(props.initialStart ? [L.latLng(props.initialStart.point[1], props.initialStart.point[0])] : [])
   const edgesRef = useRef<(WayEdge | null)[]>([])
   const marksRef = useRef(pointsRef.current.slice())
+  const endAnchor = useRef<LineDrawingProps['ends'][number]>()
   const startRef = useRef(props.initialStart)
   const saving = useRef(false)
-  const { magnetic, tolerance, onStatus, onAnchor, starts, routeId, existingVariantCount, speed, onSaving, onSaved } = props
+  const { magnetic, tolerance, onStatus, onAnchor, starts, ends, routeId, existingVariantCount, speed, onSaving, onSaved } = props
 
   useEffect(() => {
     if (!isCurrent(map)) return
@@ -102,14 +104,13 @@ export function LineDrawing(props: LineDrawingProps) {
     if (!points.length) for (const start of starts) {
       if (!('extend' in start) || !start.extend || start.locked) continue
       L.marker([start.point[1], start.point[0]], { interactive: false, keyboard: false,
-        icon: L.divIcon({ className: 'node-marker node-marker--edge', html: 'Ф', iconSize: [20, 20] }) }).addTo(finishes)
+        icon: L.divIcon({ className: 'node-marker node-marker--edge', html: start.index === 0 ? 'С' : 'Ф', iconSize: [20, 20] }) }).addTo(finishes)
     }
-    function anchorAt(at: L.LatLng) {
-      if (points.length) return
+    function nearestAnchor<T extends { point: Position }>(at: L.LatLng, anchors: readonly T[]) {
       const cursorPoint = map!.latLngToLayerPoint(at)
-      let nearest: BranchStart | undefined
+      let nearest: T | undefined
       let best = 13
-      for (const start of starts) {
+      for (const start of anchors) {
         const distance = cursorPoint.distanceTo(map!.latLngToLayerPoint([start.point[1], start.point[0]]))
         if (distance < best) { nearest = start; best = distance }
       }
@@ -117,7 +118,7 @@ export function LineDrawing(props: LineDrawingProps) {
     }
     function anchorHint(anchor: BranchStart) {
       if ('extend' in anchor && anchor.extend) {
-        return anchor.locked ? `Вариант ${anchor.label} доступен только для просмотра` : `Продолжить вариант ${anchor.label} с финиша`
+        return anchor.locked ? `Вариант ${anchor.label} доступен только для просмотра` : `Продолжить вариант ${anchor.label} со стороны ${anchor.index === 0 ? 'старта' : 'финиша'}`
       }
       return `Начать ответвление от узла «${anchor.label}»`
     }
@@ -135,24 +136,34 @@ export function LineDrawing(props: LineDrawingProps) {
       if (!path || !source) { status('Нет связного пути. Подведите линию ближе или смените режим.'); return null }
       return [{ point: source, edge: null }, ...path]
     }
+    function drawingTarget(at: L.LatLng) {
+      const start = points.length ? undefined : nearestAnchor(at, starts)
+      const end = points.length ? nearestAnchor(at, ends) : undefined
+      if (start) return { start, end, steps: [{ point: start.point, edge: null }] }
+      const steps = candidate(end ? L.latLng(end.point[1], end.point[0]) : at)
+      // Если узел чуть в стороне от тропы, только последний переход рисуется вручную.
+      if (end && steps && magnetic) steps.push({ point: end.point, edge: null })
+      return { start, end, steps }
+    }
     function update(): void {
-      const anchor = cursor && anchorAt(cursor)
       group.removeLayer(pin)
       group.removeLayer(hint)
       tail.setLatLngs([])
+      const target = cursor && drawingTarget(cursor)
+      const anchor = target?.start
       if (anchor) {
         const at = L.latLng(anchor.point[1], anchor.point[0])
         hint.setLatLng(at).setContent(anchorHint(anchor)).addTo(group)
         pin.setLatLng(at).addTo(group)
         return
       }
-      const steps = cursor && candidate(cursor)
+      const steps = target?.steps
       if (magnetic && (availability || !cursor || steps)) status(availability || (!points.length && starts.some(s => 'extend' in s && !s.locked)
-        ? 'Начните на финише, чтобы продолжить вариант, или на тропе для нового' : 'Щелчок — по тропе · Enter — завершить'))
+        ? 'Начните на свободном конце, чтобы продолжить вариант, или на тропе для нового' : 'Щелчок — по тропе · Enter — завершить'))
       if (!steps?.length) return
-      const target = steps[steps.length - 1].point
-      const end = L.latLng(target[1], target[0])
-      if (magnetic) {
+      const lastStep = steps[steps.length - 1].point
+      const end = L.latLng(lastStep[1], lastStep[0])
+      if (magnetic || target?.end) {
         pin.setLatLng(end).addTo(group)
         if (!points.length && cursor) {
           hint.setLatLng(end).setContent(`До тропы ${Math.round(cursor.distanceTo(end))} м`).addTo(group)
@@ -164,20 +175,19 @@ export function LineDrawing(props: LineDrawingProps) {
       const extra = next.reduce((sum, point, i) => i ? sum + next[i - 1].distanceTo(point) : 0, 0)
       tail.setLatLngs(next)
       hint.setLatLng(end).setContent(
-        `${magnetic && approachingTrail() ? 'Подход к тропе без привязки · ' : ''}+${formatKm(extra)} км · +${formatDuration(extra / 1000 / speed)} · всего ${formatKm(meters + extra)} км`
+        `${target?.end ? 'Соединить с узлом · ' : magnetic && approachingTrail() ? 'Подход к тропе без привязки · ' : ''}+${formatKm(extra)} км · +${formatDuration(extra / 1000 / speed)} · всего ${formatKm(meters + extra)} км`
       ).addTo(group)
     }
     let accepted = false
     function click(event: L.LeafletMouseEvent): void {
       if (saving.current || event.originalEvent.detail > 1) return
       cursor = event.latlng.wrap()
-      const anchor = anchorAt(cursor)
+      const { start: anchor, end, steps } = drawingTarget(cursor)
       if (anchor?.locked) {
         accepted = false
         toasts.show({ text: anchorHint(anchor) })
         return
       }
-      const steps = anchor ? [{ point: anchor.point, edge: null }] : candidate(cursor)
       accepted = !!steps
       if (!steps) { update(); return }
       if (anchor) {
@@ -195,6 +205,8 @@ export function LineDrawing(props: LineDrawingProps) {
         }
         points.push(p)
       }
+      endAnchor.current = end
+      if (end) points[points.length - 1] = L.latLng(end.point[1], end.point[0])
       if (points.length > size) {
         const last = points[points.length - 1]
         marksRef.current.push(last)
@@ -216,12 +228,11 @@ export function LineDrawing(props: LineDrawingProps) {
       onSaving(true)
       try {
         const details = await window.maytrail.drawRouteLine({
-          routeId, existingVariantCount, branch: startRef.current ?? undefined,
+          routeId, existingVariantCount, endNodeId: endAnchor.current?.nodeId, endVariantId: endAnchor.current?.variantId, branch: startRef.current ?? undefined,
           edges: edgesRef.current.some(Boolean) ? edgesRef.current : undefined,
           points: points.map(({ lng, lat }) => [lng, lat])
         })
-        const start = startRef.current
-        onSaved(details, start && 'extend' in start && start.extend ? start.variantId : undefined)
+        onSaved(details, details.drawnVariantId)
       } catch (reason) {
         toasts.show({ kind: 'error', text: describeError(reason) })
       } finally {
@@ -257,7 +268,7 @@ export function LineDrawing(props: LineDrawingProps) {
       group.remove()
       if (doubleZoom && canvas.classList.contains('leaflet-container')) map.doubleClickZoom.enable()
     }
-  }, [map, isCurrent, magnetic, tolerance, onStatus, onAnchor, starts, routeId, existingVariantCount, speed, onSaved, onSaving, toasts])
+  }, [map, isCurrent, magnetic, tolerance, onStatus, onAnchor, starts, ends, routeId, existingVariantCount, speed, onSaved, onSaving, toasts])
 
   return null
 }
