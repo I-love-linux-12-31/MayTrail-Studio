@@ -1,4 +1,4 @@
-import type { Position, Segment, Variant } from '@shared/model'
+import type { Node, Position, Segment, Variant } from '@shared/model'
 import { isPosition } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { writeMovedGeometry, writeNodePosition } from './routeMovement'
@@ -48,12 +48,14 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
 }
 
 /** Ответвление наследует ссылки на участки исходного варианта вплоть до выбранного узла. */
-export function branchPrefix(routeId: number, anchor: unknown, start: Position) {
+export function branchPrefix(routeId: number, anchor: unknown, start: Position): { node: Node; prefix: number[]; extendVariantId?: number } {
   const details = getRouteDetails(routeId)
   if (!anchor || typeof anchor !== 'object') throw new Error('Не выбран узел ответвления')
   const { variantId, nodeId, index } = anchor as Record<string, unknown>
   const variant = details.variants.find(v => v.id === variantId)
   if (!variant) throw new Error('Не найден исходный вариант')
+  const extend = 'extend' in anchor && anchor.extend === true
+  if (extend && (variant.status !== 'draft' || 'segmentId' in anchor)) throw new Error('Продолжить можно только черновик с его финиша')
   if ('segmentId' in anchor) {
     const { segmentId, edgeIndex, expected } = anchor as Record<string, unknown>
     const segment = details.segments.find(s => s.id === segmentId)
@@ -75,6 +77,10 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position) 
   const segments = new Map(details.segments.map(s => [s.id, s]))
   const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!))
   if ((ids[index]?.start !== node.id && ids[index - 1]?.end !== node.id) || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
+  if (extend) {
+    if (index !== ids.length || ids.at(-1)?.end !== node.id) throw new Error('Финиш варианта изменился')
+    return { node, prefix: variant.segmentIds, extendVariantId: variant.id }
+  }
   return { node, prefix: variant.segmentIds.slice(0, index) }
 }
 

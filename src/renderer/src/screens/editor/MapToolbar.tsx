@@ -28,6 +28,8 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
 
 interface MapToolbarProps {
   tools: ToolId[]
+  magneticLine?: boolean
+  onToggleTrailSnap?: () => void
   active: ToolId
   snapDisabledReason?: string
   onSelect: (tool: ToolId) => void
@@ -38,7 +40,7 @@ interface MapToolbarProps {
   canRedo: boolean
 }
 
-export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo, onRedo, onDeleteSegment, canUndo, canRedo }: MapToolbarProps) {
+export function MapToolbar({ tools, magneticLine, onToggleTrailSnap, active, snapDisabledReason, onSelect, onUndo, onRedo, onDeleteSegment, canUndo, canRedo }: MapToolbarProps) {
   // Горячие клавиши инструментов — когда фокус не в поле ввода.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -50,6 +52,11 @@ export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo
           event.preventDefault()
           if (!event.repeat) (undo ? onUndo : onRedo)()
         }
+        return
+      }
+      if (event.code === 'KeyF' && !event.shiftKey && !event.isComposing && !event.defaultPrevented && onToggleTrailSnap) {
+        event.preventDefault()
+        if (!event.repeat) onToggleTrailSnap()
         return
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -69,7 +76,7 @@ export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tools, active, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo, onDeleteSegment])
+  }, [tools, active, onToggleTrailSnap, snapDisabledReason, onSelect, canUndo, canRedo, onUndo, onRedo, onDeleteSegment])
 
   return (
     <div className="map-toolbar" role="toolbar" aria-label="Инструменты">
@@ -88,6 +95,7 @@ export function MapToolbar({ tools, active, snapDisabledReason, onSelect, onUndo
             onClick={() => onSelect(id)}
           >
             <Icon name={tool.icon} size={16} />
+            {id === 'line' && magneticLine && <span className="tool__magnet"><Icon name="magnet" size={10} /></span>}
           </button>
         )
       })}

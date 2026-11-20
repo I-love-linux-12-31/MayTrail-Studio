@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { drawingNetwork } from '../src/shared/magneticLine'
 import { openDatabase } from '../src/main/database'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { getRouteDetails } from '../src/main/routeOverview'
-import { openRouteEditor, replayRouteEdit } from '../src/main/routeHistory'
+import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
 import { createOverpassFetcher, OverpassUnavailable, osmStatus, parseWays, startOsmDownload, stopOsmDownload } from '../src/main/osm/download'
 import { createEditorRoadFetcher } from '../src/main/osm/editorRoadFetcher'
 import { searchSegmentRoads, segmentCells } from '../src/main/osm/segmentRoads'
@@ -15,6 +16,38 @@ import type { Position } from '../src/shared/model'
 function way(id: string, ...points: Position[]): OsmWayInput {
   return { osmId: id, tags: { highway: 'path', name: 'Лесная тропа' }, surface: 'trail', geometry: { type: 'LineString', coordinates: points } }
 }
+export function testMagneticDrawing() {
+  const a: Position = [30, 56], bend: Position = [30.001, 56.001], fork: Position = [30.002, 56]
+  const end: Position = [30.003, 56], island: Position = [30.005, 56]
+  const ways = [way('11', a, bend, fork), way('12', fork, end), way('13', island, [30.006, 56])]
+  replaceOsmWays(ways)
+  const network = drawingNetwork(ways.map(w => ({ osmId: w.osmId, coordinates: w.geometry.coordinates })))
+  const from = network.nearest(a, 5)!, to = network.nearest(end, 5)!
+  const paths = network.pathsFrom(from)
+  assert.equal(network.nearest([30.5, 56], 25), undefined)
+  assert.equal(paths(network.nearest(island, 5)!), null)
+  const steps = paths(to)!.filter((step, i, list) => String(step.point) !== String(i ? list[i-1].point : from.point))
+  assert.deepEqual(steps.map(s => s.point), [bend, fork, end])
+  const reverse = network.pathsFrom(to)(from)!
+  assert.ok(reverse.some(s => s.point === bend))
+  const midpoint = network.nearest([30.0025, 56.0001], 25)!
+  assert.deepEqual(midpoint.point, [30.0025, 56])
+  assert.deepEqual(network.pathsFrom(to)(midpoint)?.map(s => s.point), [midpoint.point])
+
+  const routeId = createEmptyRoute({ name: 'Магнитная линия', year: 2027, doNotSnap: false })
+  openRouteEditor(routeId)
+  const request = { routeId, existingVariantCount: 0, points: [a, ...steps.map(s => s.point), island],
+    edges: [...steps.map(s => s.edge), null] }
+  assert.throws(() => drawRouteLine({ ...request, points: [a, end, fork, end, island] }), /Геометрия тропы/)
+  assert.equal(getRouteDetails(routeId).nodes.length, 0)
+  const result = recordRouteEdit(routeId, () => drawRouteLine(request))
+  assert.deepEqual(result.segments.map(s => [s.state, s.osmWayId]), [['snapped', '11'], ['snapped', '12'], ['not_snapped', null]])
+  assert.deepEqual(result.segments[0].geometry.coordinates, [a, bend, fork])
+  assert.equal(result.segments[0].surfaces[0].surface, 'trail')
+  assert.equal(result.segments[0].endNodeId, result.segments[1].startNodeId)
+  assert.equal(replayRouteEdit(routeId, 'undo', result.history.undo).variants.length, 0)
+}
+
 async function idle() {
   for (let i = 0; i < 100 && osmStatus().running; i++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(osmStatus().running, false)

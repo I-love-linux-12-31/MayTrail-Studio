@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import * as L from 'leaflet'
 import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
-import type { LineString } from '@shared/model'
+import type { DrawingWay } from '@shared/magneticLine'
 import { tileLayerDef } from '@shared/tileLayers'
 import { useMap } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
@@ -25,7 +25,7 @@ export function OsmRoadLayer({ satellite }: { satellite: boolean }) {
     if (satellite) map.attributionControl.addAttribution(attribution)
     let generation = 0
 
-    function draw(lines: LineString[], style: L.PathOptions, outline?: L.PathOptions) {
+    function draw(lines: DrawingWay[], style: L.PathOptions, outline?: L.PathOptions) {
       if (!lines.length) return
       const points = lines.map(line => line.coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
       if (outline) L.polyline(points, { pane, interactive: false, ...outline }).addTo(group)

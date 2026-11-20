@@ -23,7 +23,7 @@ export function registerOsmIpc(): void {
     const lines: OsmMapLines = { roads: [], trails: [] }
     for (const way of listOsmWaysInBounds(b)) {
       const group = trailHighways.has(way.tags.highway) ? lines.trails : lines.roads
-      group.push(way.geometry)
+      group.push({ osmId: way.osmId, coordinates: way.geometry.coordinates })
     }
     return lines
   })

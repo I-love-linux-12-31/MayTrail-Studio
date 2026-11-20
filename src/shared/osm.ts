@@ -1,3 +1,4 @@
+import type { DrawingWay } from './magneticLine'
 import type { LineString, Position, Surface } from './model'
 
 export interface District {
@@ -25,8 +26,8 @@ export interface OsmDownloadStatus {
 }
 
 export interface OsmMapLines {
-  roads: LineString[]
-  trails: LineString[]
+  roads: DrawingWay[]
+  trails: DrawingWay[]
 }
 
 export interface SnapProgress {

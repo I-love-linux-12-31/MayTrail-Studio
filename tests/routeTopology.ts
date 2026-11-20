@@ -46,6 +46,28 @@ export function testForkAndCopy() {
   assert.deepEqual(getRouteDetails(routeId).segments, moved.segments)
 }
 
+export function testExtendFinish() {
+  const routeId = createEmptyRoute({ name: 'Продолжение', year: 2027, doNotSnap: false })
+  const points: Position[] = [[60, 56], [60.001, 56]]
+  const original = drawRouteLine({ routeId, points, existingVariantCount: 0 })
+  const variant = original.variants[0], segment = original.segments[0]
+  manageVariant(routeId, { kind: 'duplicate', variantId: variant.id })
+  const before = openRouteEditor(routeId)
+  const branch = { extend: true, variantId: variant.id, nodeId: segment.endNodeId, index: 1 }
+  const request = { routeId, existingVariantCount: 2, branch, points: [points[1], [60.002, 56]] }
+  const after = recordRouteEdit(routeId, () => drawRouteLine(request))
+  assert.deepEqual(after.variants.map(v => v.id), before.variants.map(v => v.id))
+  assert.deepEqual(after.variants[0].segmentIds, [segment.id, after.segments.at(-1)!.id])
+  assert.deepEqual(after.variants[1], before.variants[1])
+  assert.equal(after.segments.at(-1)?.startNodeId, branch.nodeId)
+  assert.throws(() => drawRouteLine(request), /Финиш варианта изменился/)
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', after.history.undo).variants, before.variants)
+  for (const status of ['approved', 'archived'] as const) {
+    updateVariant(variant.id, { status })
+    assert.throws(() => drawRouteLine(request), /черновик/)
+  }
+}
+
 export function testSplitSharedReversed() {
   const routeId = createEmptyRoute({ name: 'Встречный проход', year: 2027, doNotSnap: false })
   const points: Position[] = [[60, 57], [60.01, 57], [60.02, 57]]

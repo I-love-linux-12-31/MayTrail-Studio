@@ -1,8 +1,11 @@
 import type { RouteDetails } from '@shared/ipc'
-import { isPosition } from '@shared/model'
+import { projectOnEdge } from '@shared/magneticLine'
+import { isPosition, type OsmWay } from '@shared/model'
 import { openDatabase } from './database'
 import {
   createNode,
+  createSurface,
+  getOsmWay,
   createRoute,
   createSegment,
   createVariant,
@@ -38,7 +41,7 @@ export function createEmptyRoute(request: unknown): number {
   })()
 }
 
-/** Завершение рисования создаёт вариант целиком. До этого вся линия живёт на карте. */
+/** Рисование сохраняется одним действием, в новом варианте или в конце существующего. До этого вся линия живёт на карте. */
 export function drawRouteLine(request: unknown): RouteDetails {
   if (!isRecord(request) || typeof request.routeId !== 'number' || !Number.isSafeInteger(request.routeId)) {
     throw new Error('Не указан маршрут')
@@ -58,20 +61,47 @@ export function drawRouteLine(request: unknown): RouteDetails {
       throw new Error('Список вариантов изменился. Откройте маршрут заново')
     }
     const [lng, lat] = points[0]
-    const [endLng, endLat] = points[points.length - 1]
+    const edges = request.edges
+    if (edges !== undefined && (!Array.isArray(edges) || edges.length !== points.length - 1)) {
+      throw new Error('Точки и привязки линии расходятся')
+    }
+    const cache = new Map<string, OsmWay>()
+    const runs: { way?: OsmWay; start: number; end: number }[] = []
+    for (let i = 1; i < points.length; i++) {
+      const edge = Array.isArray(edges) ? edges[i - 1] : null
+      let way: OsmWay | undefined
+      if (edge !== null) {
+        if (route.doNotSnap || !isRecord(edge) || typeof edge.osmId !== 'string' ||
+            typeof edge.index !== 'number' || !Number.isInteger(edge.index)) throw new Error('Некорректная привязка линии')
+        way = cache.get(edge.osmId) ?? getOsmWay(edge.osmId)
+        const a = way?.geometry.coordinates[edge.index - 1], b = way?.geometry.coordinates[edge.index]
+        if (!way || !a || !b || [points[i - 1], points[i]].some(p => projectOnEdge(p, a, b).distance > 0.05)) {
+          throw new Error('Геометрия тропы изменилась. Проверьте линию заново')
+        }
+        cache.set(way.osmId, way)
+      }
+      const last = runs.at(-1)
+      if (last && last.way === way) last.end = i
+      else runs.push({ way, start: i - 1, end: i })
+    }
     const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0])
-    const start = branch?.node ?? createNode(routeId, lat, lng)
-    const end = createNode(routeId, endLat, endLng)
-    const segment = createSegment({
-      routeId,
-      startNodeId: start.id,
-      endNodeId: end.id,
-      geometry: { type: 'LineString', coordinates: points },
-      lengthM,
-      doNotSnap: route.doNotSnap
-    })
-    const variant = createVariant({ routeId })
-    setVariantSegments(variant.id, [...(branch?.prefix ?? []), segment.id])
+    let start = branch?.node ?? createNode(routeId, lat, lng)
+    const ids = [...(branch?.prefix ?? [])]
+    for (const run of runs) {
+      const [endLng, endLat] = points[run.end]
+      const end = createNode(routeId, endLat, endLng)
+      const coordinates = points.slice(run.start, run.end + 1)
+      const lengthM = polylineLengthM(coordinates)
+      const segment = createSegment({
+        routeId, startNodeId: start.id, endNodeId: end.id, geometry: { type: 'LineString', coordinates },
+        lengthM, doNotSnap: route.doNotSnap, state: run.way ? 'snapped' : 'not_snapped', osmWayId: run.way?.osmId ?? null
+      })
+      if (run.way) createSurface({ segmentId: segment.id, source: 'osm', surface: run.way.surface, fromM: 0, toM: lengthM })
+      ids.push(segment.id)
+      start = end
+    }
+    const variantId = branch?.extendVariantId ?? createVariant({ routeId }).id
+    setVariantSegments(variantId, ids)
     db.prepare("UPDATE route SET updated_at = datetime('now') WHERE id = ?").run(routeId)
     return getRouteDetails(routeId)
   })()

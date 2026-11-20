@@ -11,7 +11,7 @@ import { MapView } from '../../components/MapView'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Modal, Toggle } from '../../components/ui'
-import { describeError, formatDuration, variantLetter } from '../../lib/format'
+import { describeError, formatDuration } from '../../lib/format'
 import {
   LINE_COLORS,
   SURFACE_TITLE,
@@ -79,8 +79,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const { snap, clearSnap, searchSnap, chooseSnap } = useSnapSearch(routeId)
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
+  const [newVariantOnly, setNewVariantOnly] = useState(false)
   const [branchStart, setBranchStart] = useState<BranchStart | null>(null)
-  const [searchAfterDraw, setSearchAfterDraw] = useState(false)
+  const [magneticLine, setMagneticLine] = useState(false)
+  const [drawStatus, setDrawStatus] = useState('')
+  const [regionLoading, setRegionLoading] = useState(false)
   const [savingLine, setSavingLine] = useState(false)
   const editing = useRef(false)
   const [editPending, setEditPending] = useState(false)
@@ -117,6 +120,20 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     }
   }, [routeId])
 
+  const magnetic = magneticLine && !details?.route.doNotSnap
+  useEffect(() => {
+    if (!magnetic || tool !== 'line') return
+    let active = true
+    const refresh = () => void window.maytrail.osmStatus().then(s => {
+      if (active) setRegionLoading(s.running)
+    }).catch(() => { if (active) setRegionLoading(false) })
+    refresh()
+    const timer = window.setInterval(refresh, 1000)
+    return () => { active = false; clearInterval(timer); setRegionLoading(false) }
+  }, [magnetic, tool])
+
+  const canToggleTrailSnap = tool === 'line' && !!details && !details.route.doNotSnap && !savingLine
+
   const settings = workspace.settings
   const variantLayers = useMemo<VariantLayer[]>(() => {
     if (details === null) return []
@@ -133,7 +150,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
   const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
 
-  const branchStarts = useMemo<(BranchStart & { nodeId: number })[]>(() => {
+  const branchStarts = useMemo<Extract<BranchStart, { nodeId: number }>[]>(() => {
     if (!details || !active) return []
     const nodes = new Map(details.nodes.map(n => [n.id, n]))
     return active.nodes.map(step => {
@@ -141,6 +158,21 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       return { nodeId: n.id, variantId: active.variant.id, index: step.prefixLength, label: step.label, point: [n.lng, n.lat] }
     })
   }, [details, active])
+
+  const drawingStarts = useMemo(() => {
+    if (!details) return []
+    const starts: BranchStart[] = []
+    const nodes = new Map(details.nodes.map(node => [node.id, node]))
+    const ordered = [activeLayer, ...variantLayers.filter(layer => layer !== activeLayer)]
+    for (const layer of ordered) {
+      const finish = layer?.stats.nodes.at(-1)
+      if (!layer || layer.hidden || !finish) continue
+      const node = nodes.get(finish.nodeId)!
+      starts.push({ extend: true, variantId: layer.stats.variant.id, nodeId: node.id, index: finish.prefixLength,
+        point: [node.lng, node.lat], label: layer.stats.letter, locked: layer.stats.variant.status !== 'draft' })
+    }
+    return starts.concat(activeLayer?.hidden ? [] : branchStarts)
+  }, [details, activeLayer, variantLayers, branchStarts])
 
   const preview = tool !== 'snap' && rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
     ? snap.choices[snap.selected] : null
@@ -493,21 +525,16 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     })
   }
 
-  const finishLine = useCallback((saved: EditorDetails) => {
+  const finishLine = useCallback((saved: EditorDetails, extendedVariantId?: number) => {
     setDetails(saved)
     const variant = saved.variants[saved.variants.length - 1]
-    setActiveVariantId(variant.id)
-    const segmentId = variant.segmentIds.at(-1)
-    if (searchAfterDraw && !saved.route.doNotSnap && segmentId !== undefined) {
-      setSelectedSegmentId(segmentId)
-      setRightPanel({ kind: 'segment' })
-      void searchSnap(segmentId)
-    } else setSelectedSegmentId(null)
+    setActiveVariantId(extendedVariantId ?? variant.id)
+    setSelectedSegmentId(null)
     setTool('select')
     toasts.show({ kind: 'success', text: 'Сохранено' })
-  }, [toasts, searchAfterDraw, searchSnap])
+  }, [toasts])
 
-  function chooseTool(next: ToolId): void {
+  function chooseTool(next: ToolId, newVariant = false): void {
     if (savingLine || editing.current || dialog !== null) return
     if (next === 'snap') {
       if (snapDisabledReason) return
@@ -528,6 +555,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       if (next === 'line' || rightPanel?.kind === 'stats') setRightPanel(null)
       setLayersOpen(false)
     }
+    setNewVariantOnly(next === 'line' && newVariant)
     setBranchStart(null)
     clearSnap()
     setTool(next)
@@ -577,8 +605,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         onMapClick={onMapClick}
       >
         {tool === 'line' && details !== null && (
-          <LineDrawing
-            starts={branchStarts}
+          <LineDrawing magnetic={magnetic} tolerance={settings?.snapToleranceM ?? 25} onStatus={setDrawStatus}
+            starts={newVariantOnly ? branchStarts : drawingStarts}
+            onAnchor={setBranchStart}
             initialStart={branchStart}
             routeId={routeId}
             existingVariantCount={details.variants.length}
@@ -610,8 +639,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 }
                 return
               }
+              const finish = drawingStarts.find(s => 'extend' in s && s.variantId === start.variantId && s.index === start.index && s.nodeId === start.nodeId)
               menu.openAt(x, y, [
                 { kind: 'title', label: start.label },
+                ...(finish ? [{ label: `Продолжить вариант ${finish.label}`, icon: 'pencil' as const,
+                  disabled: finish.locked, onSelect: () => startBranch(finish) }] : []),
                 { label: 'Начать ответвление отсюда', icon: 'gitFork', onSelect: () => startBranch(start) },
                 { label: 'Переместить узел', icon: 'move', onSelect: () => chooseTool('move') },
                 { label: 'Удалить узел', icon: 'trash', shortcut: 'Del / ⌫', danger: true,
@@ -693,7 +725,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           online={online}
           onBack={() => workspace.navigate({ name: 'routes' })}
           onRouteMenu={element => menu.openBelow(element, routeMenu())}
-          onAddVariant={() => chooseTool('line')}
+          onAddVariant={() => chooseTool('line', true)}
           onActivateVariant={setActiveVariantId}
           onDeleteVariant={requestVariantDeletion}
           onToggleVariant={toggleHidden}
@@ -707,7 +739,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         />
 
         <div className="map-top-center">
-          <MapToolbar
+          <MapToolbar magneticLine={magnetic} onToggleTrailSnap={canToggleTrailSnap ? () => setMagneticLine(value => !value) : undefined}
             tools={EDITOR_TOOLS}
             snapDisabledReason={snapDisabledReason}
             active={tool}
@@ -821,7 +853,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             <div className="tool-hint floating">
               <Icon name={TOOLS[tool].icon} size={15} />
               <strong>
-                {tool === 'line' ? `Вариант ${variantLetter(details?.variants.length ?? 0)} · рисование` : TOOLS[tool].label}
+                {tool === 'line' ? (branchStart && 'extend' in branchStart && branchStart.extend
+                  ? `Продолжение варианта ${branchStart.label}` : 'Рисование линии') : TOOLS[tool].label}
               </strong>
               {tool === 'snap' ? (
                 <span role="status" className="muted">
@@ -832,16 +865,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                     : snap.choices.length ? TOOLS.snap.hint
                     : `В пределах ${settings?.snapToleranceM ?? 25} м подходящих троп нет`}
                 </span>
-              ) : <span className="muted">{savingLine ? 'Сохранение…' : TOOLS[tool].hint}</span>}
+              ) : <span className="muted">{savingLine ? 'Сохранение…' : tool === 'line' && magnetic ? drawStatus : TOOLS[tool].hint}</span>}
               {tool === 'snap' && snap?.phase === 'error' && selectedSegmentId !== null && (
                 <Button small onClick={() => void searchSnap(selectedSegmentId, 'map')}>Повторить поиск</Button>
               )}
               {tool === 'line' && (
-                <span className="tool-hint__extra">
-                  Прилипать к тропам
-                  <Toggle checked={searchAfterDraw && !details?.route.doNotSnap} disabled={details?.route.doNotSnap} label="Прилипать к тропам" title="Предложить привязку после завершения линии" onChange={setSearchAfterDraw} />
-                </span>
+                <label className="tool-hint__extra">
+                  Прилипать к тропам <kbd>F</kbd>
+                  <Toggle checked={magnetic} disabled={!canToggleTrailSnap} label="Прилипать к тропам"
+                    title="Привязка во время рисования (F)" onChange={setMagneticLine} />
+                </label>
               )}
+              {tool === 'line' && magnetic && regionLoading && <span role="status">Загружаются тропы района</span>}
             </div>
           )}
           {active !== null && active.nodes.length > 0 && (

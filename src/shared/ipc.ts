@@ -2,6 +2,7 @@
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
 import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAlignment'
+import type { WayEdge } from './magneticLine'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
 import type { AuthResult, AuthStatus } from './auth'
@@ -163,7 +164,7 @@ export type VariantAction =
 export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
 
 export type BranchAnchor =
-  | { variantId: number; nodeId: number; index: number }
+  | { variantId: number; nodeId: number; index: number; extend?: true }
   | { variantId: number; segmentId: number; edgeIndex: number; expected: Position[] }
 
 export interface NewRouteRequest {
@@ -175,6 +176,7 @@ export interface NewRouteRequest {
 }
 
 export interface DrawLineRequest {
+  edges?: (WayEdge | null)[]
   branch?: BranchAnchor
   routeId: number
   existingVariantCount: number

@@ -1,8 +1,8 @@
-import { testOsm } from './osmSnapping'
+import { testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
-import { testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
+import { testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -225,6 +225,7 @@ function testDeleteSharedSegment(): void {
 }
 
 async function run(): Promise<void> {
+  await withTestDatabase(testMagneticDrawing)
   await withTestDatabase(testOsm)
   console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
   await withTestDatabase(testArchiveImport)
@@ -238,6 +239,7 @@ async function run(): Promise<void> {
   await withTestDatabase(testDeleteFormerFinish)
   await withTestDatabase(testDirectEdits)
   console.log('OK: сдвиг узла и участка, удаление развилки, отделение ветвей и восстановление привязок')
+  await withTestDatabase(testExtendFinish)
   await withTestDatabase(testForkAndCopy)
   console.log('OK: развилка сохраняет общий участок, копия маршрута имеет независимую геометрию')
   await withTestDatabase(testSplitSharedReversed)

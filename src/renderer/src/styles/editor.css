@@ -964,6 +964,7 @@
 
 .tool-hint {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   max-width: 100%;
@@ -1101,3 +1102,13 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
 }
 .archive-match p { margin: 0; }
 .archive-match .select { width: 100%; min-width: 0; }
+
+.tool__magnet {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 2px;
+}

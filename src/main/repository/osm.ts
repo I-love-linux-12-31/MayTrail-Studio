@@ -108,6 +108,11 @@ export function listOsmWaysInBounds(bounds: Bbox): OsmWay[] {
   return rows.map(mapOsmWay)
 }
 
+export function getOsmWay(osmId: string): OsmWay | undefined {
+  const row = openDatabase().prepare('SELECT * FROM osm_way WHERE osm_id = ?').get(osmId) as OsmWayRow | undefined
+  return row && mapOsmWay(row)
+}
+
 export function getOsmSurface(osmId: string): Surface | undefined {
   return openDatabase().prepare('SELECT surface FROM osm_way WHERE osm_id = ?').pluck().get(osmId) as Surface | undefined
 }
