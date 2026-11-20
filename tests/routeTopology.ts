@@ -6,8 +6,9 @@ import { getRouteDetails } from '../src/main/routeOverview'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
 import { editRouteSegment } from '../src/main/segmentEditing'
 import { manageVariant } from '../src/main/routeManagement'
+import { deleteEditorNode } from '../src/main/nodeDeletion'
 import { moveEditorNode } from '../src/main/routeTopology'
-import { createNode, createSegment, createSurface, createVariant, setVariantSegments, updateVariant } from '../src/main/repository'
+import { createNode, createSegment, createSurface, createVariant, setVariantSegments, updateSegment, updateVariant } from '../src/main/repository'
 
 export function testForkAndCopy() {
   const routeId = createEmptyRoute({ name: 'Развилка', year: 2027, doNotSnap: true })
@@ -113,4 +114,103 @@ export function testBranchFromLineAndApprovedMove() {
   updateVariant(fork.variants[1].id, { status: 'archived' })
   assert.throws(() => save(variant.id), /архивный/)
   assert.equal(getRouteDetails(routeId).variants[0].status, 'approved')
+}
+
+export function testDirectEdits() {
+  const routeId = createEmptyRoute({ name: 'Прямая правка', year: 2027, doNotSnap: false })
+  const points: Position[] = [[60, 56], [60.004, 56.002], [60.008, 56], [60.011, 56], [60.016, 56]]
+  const root = drawRouteLine({ routeId, points, existingVariantCount: 0 })
+  const variantId = root.variants[0].id
+  openRouteEditor(routeId)
+  const split = editRouteSegment(routeId, { kind: 'split', variantId, segmentId: root.segments[0].id,
+    index: 2, point: points[2], expected: points })
+  const [head] = split.segments
+  const nodeId = head.endNodeId
+  const branch = { nodeId, variantId, index: 1 }
+  const long = [points[2], [60.009, 56.004], [60.01, 56.008]]
+  drawRouteLine({ routeId, branch, points: long, existingVariantCount: 1 })
+  drawRouteLine({ routeId, branch, points: [points[2], [60.005, 56.008]], existingVariantCount: 2 })
+  const all = drawRouteLine({ routeId, points: [[60.1, 56.1], [60.2, 56.2]], existingVariantCount: 3 })
+  for (const s of all.segments) {
+    updateSegment(s.id, { state: 'snapped', osmWayId: String(s.id) })
+    createSurface({ segmentId: s.id, source: 'osm', surface: 'trail', fromM: 0, toM: s.lengthM / 2 })
+    createSurface({ segmentId: s.id, source: 'manual', surface: 'ground', fromM: s.lengthM / 2, toM: s.lengthM })
+  }
+  const before = openRouteEditor(routeId)
+  const geometry = (data: typeof before) => [data.nodes, data.segments, data.variants]
+  const checkDetached = (data: typeof before) => {
+    for (const s of data.segments.slice(0, 4)) {
+      assert.equal(s.state, 'not_snapped')
+      assert.equal(s.osmWayId, null)
+      assert.deepEqual(s.surfaces.map(f => f.source), ['manual'])
+      assert.ok(Math.abs(s.surfaces[0].toM - s.lengthM) < 1e-7)
+    }
+    assert.deepEqual(data.segments[4], before.segments[4])
+  }
+  const moved = recordRouteEdit(routeId, () => moveEditorNode(routeId, { nodeId, from: points[2], to: [60.01, 56.01] }))
+  checkDetached(moved)
+  assert.deepEqual(moved.segments[0].geometry.coordinates.at(-1), [60.01, 56.01])
+  for (const s of moved.segments.slice(1, 4)) assert.deepEqual(s.geometry.coordinates[0], [60.01, 56.01])
+  assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', moved.history.undo)), geometry(before))
+  const offset = [0.001, 0.002]
+  const shift = () => editRouteSegment(routeId, { kind: 'shift', variantId, segmentId: head.id, expected: head.geometry.coordinates, offset })
+  const shifted = shift()
+  checkDetached(shifted)
+  const translated = head.geometry.coordinates.map(([x,y]) => [x + offset[0], y + offset[1]])
+  assert.deepEqual(shifted.segments[0].geometry.coordinates, translated)
+  for (let i = 1; i <= 3; i++) {
+    assert.deepEqual(shifted.segments[i].geometry.coordinates, [translated.at(-1), ...before.segments[i].geometry.coordinates.slice(1)])
+  }
+  assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', shifted.history.undo)), geometry(before))
+  const remove = () => recordRouteEdit(routeId, () => deleteEditorNode(routeId, { nodeId, variantId, from: points[2] }))
+  updateVariant(before.variants[2].id, { status: 'archived' })
+  assert.throws(shift, /архивный/)
+  assert.throws(remove, /архивный/)
+  assert.deepEqual(getRouteDetails(routeId).segments, before.segments)
+  updateVariant(before.variants[2].id, { status: 'draft' })
+  const preDelete = openRouteEditor(routeId)
+  const cut = remove()
+  assert.equal(cut.nodes.some(n => n.id === nodeId), false)
+  assert.deepEqual(cut.variants.map(v => v.id), [variantId, before.variants[1].id, before.variants[3].id])
+  const main = cut.segments.find(s => s.id === cut.variants[0].segmentIds[0])!
+  const side = cut.segments.find(s => s.id === cut.variants[1].segmentIds[0])!
+  assert.deepEqual(main.geometry.coordinates, points.filter((_, i) => i !== 2))
+  assert.deepEqual(side.geometry.coordinates, long.slice(1))
+  assert.notEqual(side.startNodeId, main.startNodeId)
+  assert.deepEqual(cut.segments.find(s => s.id === before.segments[4].id), before.segments[4])
+  for (const s of [side, main]) {
+    assert.equal(s.osmWayId, null)
+    assert.equal(s.surfaces.some(f => f.source === 'osm'), false)
+    assert.deepEqual(s.geometry.coordinates[0], cut.nodes.filter(n => n.id === s.startNodeId).map(n => [n.lng,n.lat])[0])
+    assert.deepEqual(s.geometry.coordinates.at(-1), cut.nodes.filter(n => n.id === s.endNodeId).map(n => [n.lng,n.lat])[0])
+  }
+  const undone = replayRouteEdit(routeId, 'undo', cut.history.undo)
+  assert.deepEqual(geometry(undone), geometry(preDelete))
+  assert.deepEqual(geometry(replayRouteEdit(routeId, 'redo', undone.history.redo)), geometry(cut))
+  closeDatabase()
+  assert.deepEqual(getRouteDetails(routeId).variants, cut.variants)
+}
+
+export function testDeleteFormerFinish() {
+  const routeId = createEmptyRoute({ name: 'Ответвление от финиша', year: 2027, doNotSnap: false })
+  const main: Position[] = [[60, 56], [60.01, 56], [60.02, 56]]
+  const { segments: [segment], variants: [original] } = drawRouteLine({ routeId, points: main, existingVariantCount: 0 })
+  const extension = [main[2], [60.03, 56], [60.04, 56]]
+  const branched = drawRouteLine({ routeId, points: extension, existingVariantCount: 1,
+    branch: { variantId: original.id, nodeId: segment.endNodeId, index: 1 } })
+  const branch = branched.variants[1].id
+  openRouteEditor(routeId)
+  const cut = recordRouteEdit(routeId, () => deleteEditorNode(routeId, {
+    nodeId: segment.endNodeId, from: main[2], variantId: branch
+  }))
+  assert.deepEqual(cut.variants.map(v => v.segmentIds), [[segment.id], [branched.segments[1].id]])
+  assert.deepEqual(cut.segments.map(s => s.geometry.coordinates), [main.slice(0, -1), extension.slice(1)])
+  assert.notEqual(cut.segments[0].endNodeId, cut.segments[1].startNodeId)
+  const last = cut.segments[1]
+  const erased = recordRouteEdit(routeId, () => deleteEditorNode(routeId, {
+    nodeId: last.endNodeId, from: extension[2], variantId: branch
+  }))
+  assert.deepEqual(erased.variants.map(v => v.id), [original.id])
+  assert.equal(erased.nodes.length, 2)
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', erased.history.undo).segments, cut.segments)
 }

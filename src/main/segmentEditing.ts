@@ -9,6 +9,7 @@ import { recordRouteEdit } from './routeHistory'
 
 import { applySnap, removeOsmSurfaces } from './osm/snapping'
 import { editSurface, resetOsmSurface } from './surfaceEditing'
+import { shiftEditorSegment } from './routeMovement'
 import { splitSegment } from './routeTopology'
 
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
@@ -40,6 +41,10 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
+    if (request.kind === 'shift') {
+      shiftEditorSegment(routeId, segment.id, request.offset)
+      return
+    }
     if (request.kind === 'resetOsmSurface') {
       resetOsmSurface(segment, request.expectedSurfaceIds)
       return

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
+import { shiftedLine } from '@shared/archiveShift'
 import type { RouteDetails } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
 import { resolveCssColor, type VariantStats } from '../lib/routeStats'
-import { enableTrackDrag } from './trackDrag'
+import { bindLineDrag, enableTrackDrag } from './trackDrag'
 import { useMap } from './MapView'
 
 // Слои маршрута на карте: варианты, узлы, архивные треки. Рисуются Leaflet
@@ -48,6 +49,8 @@ interface RouteLayersProps {
   interactive?: boolean
   differences: boolean
   moveNodes: boolean
+  onSegmentMove?: (id: number, variantId: number | null, delta: Position) => void
+  onNodeDelete: (id: number) => void
   onNodeMenu: (index: number, x: number, y: number, contextMenu: boolean) => void
   onNodeMove: (nodeId: number, point: Position, distanceM: number) => void
   details: RouteDetails
@@ -79,7 +82,7 @@ function stateMarkHtml(svg: string): string {
 }
 
 export function RouteLayers({
-  interactive = true, differences, moveNodes, onNodeMove, onNodeMenu,
+  interactive = true, differences, moveNodes, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove,
   details,
   variants,
   activeVariantId,
@@ -90,13 +93,37 @@ export function RouteLayers({
   onSegmentContextMenu
 }: RouteLayersProps) {
   const { map, isCurrent } = useMap()
-  const handlersRef = useRef({ onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu })
-  handlersRef.current = { onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu }
+  const handlersRef = useRef({ onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove })
+  handlersRef.current = { onSegmentClick, onSegmentContextMenu, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove }
 
+  const focusedNode = useRef<number | null>(null)
+  const moveSegments = !!onSegmentMove
   useEffect(() => {
     if (!isCurrent(map)) return
-    const group = L.layerGroup()
+    const group = L.layerGroup().addTo(map)
+    const cleanups: (() => void)[] = []
+    const preview = L.polyline([], { color: resolveCssColor('var(--accent)'), weight: 4, interactive: false }).addTo(group)
     const segmentsById = new Map(details.segments.map(segment => [segment.id, segment]))
+
+    const locked = new Set(details.variants.filter(v => v.status !== 'draft').flatMap(v => v.segmentIds))
+    const lockedEnds = new Set(details.segments.filter(s => locked.has(s.id)).flatMap(s => [s.startNodeId, s.endNodeId]))
+    const adjacent = new Map<number, RouteDetails['segments']>()
+    for (const s of details.segments) {
+      for (const id of new Set([s.startNodeId, s.endNodeId])) {
+        const neighbors = adjacent.get(id) ?? []
+        neighbors.push(s)
+        adjacent.set(id, neighbors)
+      }
+    }
+    function previewShift(nodeIds: number[], whole: number | null, delta: Position) {
+      if (!delta[0] && !delta[1]) { preview.setLatLngs([]); return }
+      const zero: Position = [0, 0]
+      const affected = new Set(nodeIds.flatMap(id => adjacent.get(id) ?? []))
+      const lines = Array.from(affected, s => shiftedLine(s, nodeIds.includes(s.startNodeId) ? delta : zero,
+        s.id === whole ? delta : zero, nodeIds.includes(s.endNodeId) ? delta : zero)
+        .coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
+      preview.setLatLngs(lines).bringToFront()
+    }
 
     function addSegmentLine(segmentId: number, color: string, options: { weight: number; dashArray?: string; opacity: number }, variantId: number | null): void {
       const segment = segmentsById.get(segmentId)
@@ -116,6 +143,11 @@ export function RouteLayers({
         handlersRef.current.onSegmentContextMenu(segment.id, variantId, event.originalEvent.clientX, event.originalEvent.clientY, locateEdge(map!, latlngs, event))
       })
       hit.addTo(group)
+      if (moveSegments && !lockedEnds.has(segment.startNodeId) && !lockedEnds.has(segment.endNodeId)) {
+        cleanups.push(bindLineDrag(map!, hit,
+          delta => previewShift([segment.startNodeId, segment.endNodeId], segmentId, delta),
+          delta => handlersRef.current.onSegmentMove?.(segmentId, variantId, delta)))
+      }
     }
 
     // Подсветка выбранного участка — под линиями.
@@ -187,8 +219,28 @@ export function RouteLayers({
         L.DomEvent.stop(event.originalEvent)
         handlersRef.current.onNodeMenu(position, event.originalEvent.clientX, event.originalEvent.clientY, event.type === 'contextmenu')
       }
-      marker.on('click', openNodeMenu).on('contextmenu', openNodeMenu)
+      const element = marker.getElement()
+      if (element) {
+        element.dataset.nodeId = String(node.id)
+        if (focusedNode.current === node.id && moveNodes) element.focus({ preventScroll: true })
+      }
+      marker.on('click', (event: L.LeafletMouseEvent) => {
+        marker.getElement()?.focus({ preventScroll: true })
+        openNodeMenu(event)
+      }).on('contextmenu', openNodeMenu)
+      marker.getElement()?.addEventListener('keydown', event => {
+        if (!moveNodes || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            (event.key !== 'Delete' && event.key !== 'Backspace')) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) handlersRef.current.onNodeDelete(node.id)
+      })
+      marker.on('drag', () => {
+        const point = marker.getLatLng()
+        previewShift([node.id], null, [point.lng - node.lng, point.lat - node.lat])
+      })
       marker.on('dragend', () => {
+        preview.setLatLngs([])
         const point = marker.getLatLng().wrap()
         const from = L.latLng(node.lat, node.lng)
         marker.setLatLng(from)
@@ -196,11 +248,13 @@ export function RouteLayers({
       })
     })
 
-    group.addTo(map)
     return () => {
+      const element = document.activeElement
+      focusedNode.current = element instanceof HTMLElement && element.matches('.node-marker') ? Number(element.dataset.nodeId) : null
+      cleanups.forEach(cleanup => cleanup())
       group.remove()
     }
-  }, [interactive, differences, moveNodes, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, differences, moveNodes, moveSegments, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
 
   return null
 }

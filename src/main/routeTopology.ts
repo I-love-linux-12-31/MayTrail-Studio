@@ -1,10 +1,11 @@
 import type { Position, Segment, Variant } from '@shared/model'
 import { isPosition } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
+import { writeMovedGeometry, writeNodePosition } from './routeMovement'
 import { getRouteDetails } from './routeOverview'
 import {
   createNode, createSegment, createSurface, deleteSurface, getSegment,
-  listSurfacesBySegment, listVariantSegments, moveNode, polylineLengthM, setVariantSegments, updateSegment, updateVariant
+  listSurfacesBySegment, listVariantSegments, polylineLengthM, setVariantSegments, updateSegment, updateVariant
 } from './repository'
 
 function same(a: Position, b: Position): boolean {
@@ -89,8 +90,12 @@ export function moveEditorNode(routeId: number, req: Record<string, unknown>): v
     throw new Error('Проверьте утверждённый вариант и подтвердите сдвиг узла')
   }
   if (approved) updateVariant(approved.id, { status: 'draft' })
-  moveNode(node.id, req.to[1], req.to[0])
-  for (const s of segments) {
-    if (s.state === 'snapped') updateSegment(s.id, { state: 'snap_outdated' })
+  if (same(req.from, req.to)) return
+  writeNodePosition(node.id, req.to)
+  for (const segment of segments) {
+    const points = segment.geometry.coordinates.slice()
+    if (segment.startNodeId === node.id) points[0] = req.to
+    if (segment.endNodeId === node.id) points[points.length - 1] = req.to
+    writeMovedGeometry(segment, { type: 'LineString', coordinates: points })
   }
 }

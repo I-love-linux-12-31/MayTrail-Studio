@@ -133,7 +133,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const selectedSegment = active?.segments.find(segment => segment.segment.id === selectedSegmentId) ?? null
   const routeLines = useMemo(() => details?.segments.map(segment => segment.geometry) ?? null, [details])
 
-  const branchStarts = useMemo<BranchStart[]>(() => {
+  const branchStarts = useMemo<(BranchStart & { nodeId: number })[]>(() => {
     if (!details || !active) return []
     const nodes = new Map(details.nodes.map(n => [n.id, n]))
     return active.nodes.map(step => {
@@ -155,9 +155,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function afterNodeMove(saved: EditorDetails, nodeId: number) {
     if (!workspace.settings?.suggestResnap || saved.route.doNotSnap) return
-    const affected = saved.segments.filter(s => (s.startNodeId === nodeId || s.endNodeId === nodeId) && s.state === 'snap_outdated' && !s.doNotSnap)
+    const previouslyBound = new Set(details?.segments.filter(s => (s.startNodeId === nodeId || s.endNodeId === nodeId) &&
+      (s.osmWayId !== null || s.state === 'snapped' || s.state === 'snap_outdated')).map(s => s.id))
+    const affected = saved.segments.filter(s => previouslyBound.has(s.id) && !s.doNotSnap)
     if (!affected.length) return
-    toasts.show({ text: `После сдвига узла требуют перепривязки: ${affected.length}`,
+    toasts.show({ text: `Привязка снята с участков: ${affected.length}`,
       action: { label: 'Посмотреть', onClick: () => setDialog({ kind: 'resnap', ids: affected.map(s => s.id) }) } })
   }
 
@@ -219,6 +221,12 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       }
       return saved
     })
+  }
+
+  function deleteNode(id: number): void {
+    const node = details?.nodes.find(n => n.id === id)
+    if (!node || activeVariantId === null || dialog || editing.current || details?.route.isArchive) return
+    void applyEdit(() => window.maytrail.deleteRouteNode(routeId, id, [node.lng, node.lat], activeVariantId))
   }
 
   function replay(direction: 'undo' | 'redo'): void {
@@ -583,7 +591,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           <RouteLayers
             interactive={tool !== 'line' && tool !== 'snap'}
             differences={highlightComparison}
-            moveNodes={tool === 'move' && !details.route.isArchive}
+            moveNodes={(tool === 'move' || tool === 'select') && !details.route.isArchive && !editPending}
+            onSegmentMove={(tool === 'select' || tool === 'move') && !details.route.isArchive && !editPending
+              ? (id, variantId, offset) => edit(id, variantForSegment(id, variantId), { kind: 'shift', offset }) : undefined}
+            onNodeDelete={deleteNode}
             onNodeMenu={(index, x, y, contextMenu) => {
               const start = branchStarts[index]
               if (!start || details.route.isArchive) return
@@ -591,10 +602,21 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 startBranch(start)
                 return
               }
+              if (!contextMenu) {
+                if (tool === 'select') {
+                  clearSnap()
+                  setSelectedSegmentId(null)
+                  setRightPanel(null)
+                }
+                return
+              }
               menu.openAt(x, y, [
                 { kind: 'title', label: start.label },
                 { label: 'Начать ответвление отсюда', icon: 'gitFork', onSelect: () => startBranch(start) },
-                { label: 'Переместить узел', icon: 'move', onSelect: () => chooseTool('move') }
+                { label: 'Переместить узел', icon: 'move', onSelect: () => chooseTool('move') },
+                { label: 'Удалить узел', icon: 'trash', shortcut: 'Del / ⌫', danger: true,
+                  disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status !== 'draft'),
+                  onSelect: () => deleteNode(start.nodeId) }
               ])
             }}
             onNodeMove={(nodeId, to, distanceM) => {
@@ -844,7 +866,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
       {dialog?.kind === 'resnap' && (
         <Modal title="Перепривязка участков" onClose={() => setDialog(null)}>
-          {details?.segments.filter(s => dialog.ids.includes(s.id) && s.state === 'snap_outdated').map(segment => {
+          {details?.segments.filter(s => dialog.ids.includes(s.id) && s.state === 'not_snapped').map(segment => {
             const owners = variantLayers.filter(v => v.stats.variant.segmentIds.includes(segment.id))
             const first = owners[0]?.stats
             const step = first?.segments.find(s => s.segment.id === segment.id)

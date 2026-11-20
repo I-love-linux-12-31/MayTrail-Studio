@@ -42,6 +42,7 @@ export const IpcChannel = {
   RoutesEditSegment: 'routes:edit-segment',
   RoutesManage: 'routes:manage',
   RoutesVariant: 'routes:variant',
+  RoutesDeleteNode: 'routes:delete-node',
   RoutesMoveNode: 'routes:move-node',
   RoutesHistory: 'routes:history',
   RoutesCreate: 'routes:create',
@@ -203,6 +204,7 @@ export type SegmentEdit =
   | { kind: 'doNotSnap'; value: boolean }
   | { kind: 'surface'; surface: Surface; range?: [number, number]; expectedSurfaceIds: number[]; confirmedVariantId?: number }
   | { kind: 'split'; index: number; point: Position }
+  | { kind: 'shift'; offset: Position }
   | { kind: 'deleteSegment' }
 
 export type SegmentEditRequest = SegmentEdit & {
@@ -322,6 +324,7 @@ export interface MayTrailApi {
   drawRouteLine(request: DrawLineRequest): Promise<EditorDetails>
   openRouteEditor(routeId: number): Promise<EditorDetails>
   manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
+  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<EditorDetails>
   moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
   manageRoute(routeId: number, action: RouteAction): Promise<void>
   editSegment(request: SegmentEditRequest): Promise<EditorDetails>

@@ -17,6 +17,7 @@ import { variantLetter } from '@shared/exportNames'
 import { prefetchRouteRoads } from './osm/prefetch'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from './routeHistory'
 import { manageRoute, manageVariant } from './routeManagement'
+import { deleteEditorNode } from './nodeDeletion'
 import { moveEditorNode } from './routeTopology'
 import { editRouteSegment } from './segmentEditing'
 import { createEmptyRoute, drawRouteLine } from './routeDrawing'
@@ -52,6 +53,10 @@ export function registerRoutesIpc(): void {
   handleProtected(IpcChannel.RoutesVariant, (_event, request) => {
     const routeId = parseRouteId(request)
     return recordRouteEdit(routeId, () => manageVariant(routeId, request as Record<string, unknown>))
+  })
+  handleProtected(IpcChannel.RoutesDeleteNode, (_event, request) => {
+    const routeId = parseRouteId(request)
+    return recordRouteEdit(routeId, () => deleteEditorNode(routeId, request as Record<string, unknown>))
   })
   handleProtected(IpcChannel.RoutesMoveNode, (_event, request) => {
     const routeId = parseRouteId(request)

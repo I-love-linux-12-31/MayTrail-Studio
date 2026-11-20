@@ -2,7 +2,7 @@ import { testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
-import { testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
+import { testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -235,6 +235,9 @@ async function run(): Promise<void> {
   console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
   await withTestDatabase(testBranchFromLineAndApprovedMove)
   console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
+  await withTestDatabase(testDeleteFormerFinish)
+  await withTestDatabase(testDirectEdits)
+  console.log('OK: сдвиг узла и участка, удаление развилки, отделение ветвей и восстановление привязок')
   await withTestDatabase(testForkAndCopy)
   console.log('OK: развилка сохраняет общий участок, копия маршрута имеет независимую геометрию')
   await withTestDatabase(testSplitSharedReversed)

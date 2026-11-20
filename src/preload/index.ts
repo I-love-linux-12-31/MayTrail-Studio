@@ -38,6 +38,7 @@ const api: MayTrailApi = {
   importGpxFiles: (paths, year, destination) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year, destination }),
   openRouteEditor: routeId => ipcRenderer.invoke(IpcChannel.RoutesOpenEditor, { routeId }),
   manageVariant: (routeId, variantId, action) => ipcRenderer.invoke(IpcChannel.RoutesVariant, { routeId, variantId, ...action }),
+  deleteRouteNode: (routeId, nodeId, from, variantId) => ipcRenderer.invoke(IpcChannel.RoutesDeleteNode, { routeId, nodeId, from, variantId }),
   moveRouteNode: (routeId, nodeId, from, to, confirmedVariantId) => ipcRenderer.invoke(IpcChannel.RoutesMoveNode, { routeId, nodeId, from, to, confirmedVariantId }),
   manageRoute: (routeId, action) => ipcRenderer.invoke(IpcChannel.RoutesManage, { routeId, ...action }),
   editSegment: request => ipcRenderer.invoke(IpcChannel.RoutesEditSegment, request),
