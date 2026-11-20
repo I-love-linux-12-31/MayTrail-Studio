@@ -1,3 +1,4 @@
+import { hadSnap } from '@shared/model'
 import type {
   LineString,
   Node,
@@ -150,11 +151,14 @@ export function moveNode(id: number, lat: number, lng: number): Node | undefined
     for (const segmentRow of segments) {
       const segment = mapSegment(segmentRow)
       const { coordinates } = segment.geometry
+      const same = ([x, y]: number[]) => x === lng && y === lat
+      if ((segment.startNodeId !== id || same(coordinates[0])) &&
+          (segment.endNodeId !== id || same(coordinates[coordinates.length - 1]))) continue
       if (segment.startNodeId === id) coordinates[0] = [lng, lat]
       if (segment.endNodeId === id) coordinates[coordinates.length - 1] = [lng, lat]
 
       updateSegment(segment.id, {
-        geometry: segment.geometry,
+        geometry: segment.geometry, state: hadSnap(segment) ? 'snap_outdated' : segment.state,
         lengthM: segment.lengthM === null ? null : polylineLengthM(coordinates)
       })
     }
@@ -242,8 +246,18 @@ export function getSegment(id: number): Segment | undefined {
   return row ? mapSegment(row) : undefined
 }
 
+function discardOutdatedSnap<T extends SegmentPatch>(change: T, previous?: Pick<SegmentPatch, 'state' | 'doNotSnap'>): T {
+  const excluded = change.doNotSnap ?? previous?.doNotSnap
+  const state = change.state ?? previous?.state
+  if (excluded && state === 'snap_outdated') {
+    return { ...change, state: 'not_snapped', osmWayId: null, osmWayParts: [] }
+  }
+  return change
+}
+
 export function createSegment(input: SegmentInput): Segment {
   const db = openDatabase()
+  input = discardOutdatedSnap(input)
   const insertSegment = db.prepare(
     `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state, osm_way_id, osm_way_parts)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -273,6 +287,9 @@ export function createSegment(input: SegmentInput): Segment {
 
 export function updateSegment(id: number, patch: SegmentPatch): Segment | undefined {
   const db = openDatabase()
+  if (patch.doNotSnap === true || patch.state === 'snap_outdated') {
+    patch = discardOutdatedSnap(patch, getSegment(id))
+  }
   const fields: string[] = []
   const values: (string | number | null)[] = []
   if (patch.startNodeId !== undefined) {

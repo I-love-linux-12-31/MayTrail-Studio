@@ -120,6 +120,12 @@ export function EditorSidebar(props: EditorSidebarProps) {
                 <LineSwatch color={layer.color} />
                 <span className="variant-row__letter">{layer.stats.letter}</span>
                 <span className="variant-row__name">{layer.stats.title}</span>
+                {layer.stats.outdatedCount > 0 && (
+                  <span className="text-warn" role="img" aria-label={`Устаревшая привязка у участков: ${layer.stats.outdatedCount}`}
+                    title={`Устаревшая привязка у участков: ${layer.stats.outdatedCount}`}>
+                    <Icon name="alertTriangle" size={14} />
+                  </span>
+                )}
                 <StatusPill status={variant.status} />
                 <span className="variant-row__length mono">{formatKm(layer.stats.lengthM)}</span>
                 <button
@@ -222,7 +228,7 @@ function SegmentRow({
       </span>
       <span className="segment-row__surface">{SURFACE_SHORT[segment.mainSurface]}</span>
       <span className="segment-row__length mono">{formatKm(segment.lengthM)}</span>
-      <span className={`segment-row__state ${state?.tone ?? ''}`} title={state?.title ?? 'Без привязки'}>
+      <span className={`segment-row__state ${state?.tone ?? ''}`} role="img" aria-label={state?.title ?? 'Без привязки'} title={state?.title ?? 'Без привязки'}>
         {state !== null ? <Icon name={state.icon} size={14} /> : <Icon name="unlink" size={14} className="faint" />}
       </span>
     </button>

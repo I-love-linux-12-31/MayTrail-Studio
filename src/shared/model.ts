@@ -91,6 +91,11 @@ export interface Segment {
   updatedAt: string
 }
 
+/** В том числе привязка к архивному треку без идентификатора OSM. */
+export function hadSnap(segment: Pick<Segment, 'state' | 'osmWayId'>): boolean {
+  return segment.state === 'snapped' || segment.state === 'snap_outdated' || segment.osmWayId !== null
+}
+
 // Фрагмент покрытия участка. У участка может быть несколько типов покрытия
 // (ТЗ 5.3): от/до заданы в метрах от начала участка.
 export interface SegmentSurface {

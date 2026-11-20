@@ -1,3 +1,4 @@
+import { hadSnap } from '@shared/model'
 import type { LineString, Position, Segment, Variant } from '@shared/model'
 import { snappedNodeIds } from '@shared/variantPath'
 import type { SnapCandidate } from '@shared/osm'
@@ -249,7 +250,7 @@ export function removeOsmSurfaces(segmentId: number): void {
 
 function detachFromOsmWay(segment: Segment): Segment {
   removeOsmSurfaces(segment.id)
-  return updateSegment(segment.id, { state: 'not_snapped', osmWayId: null })!
+  return updateSegment(segment.id, { state: hadSnap(segment) ? 'snap_outdated' : 'not_snapped', osmWayId: null })!
 }
 
 /** Переносим существующие узлы вместе со всеми примыкающими концами черновых участков. */

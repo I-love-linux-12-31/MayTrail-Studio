@@ -11,6 +11,21 @@ export function polylineLengthM(points: readonly Position[]): number {
   return total
 }
 
+/** Середина пути по рёбрам ломаной, независимо от плотности вершин. */
+export function polylineMidpoint(points: readonly Position[]): Position | undefined {
+  let remaining = polylineLengthM(points) / 2
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i]
+    const length = haversineM(a, b)
+    if (length > 0 && remaining <= length) {
+      const t = remaining / length
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    }
+    remaining -= length
+  }
+  return points[0]
+}
+
 function haversineM([lng1, lat1]: Position, [lng2, lat2]: Position): number {
   const toRad = Math.PI / 180
   const dLat = (lat2 - lat1) * toRad

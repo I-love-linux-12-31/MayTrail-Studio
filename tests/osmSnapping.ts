@@ -406,15 +406,26 @@ export async function testOsm() {
   const remove = { ...base, kind: 'remove', index: 1, expected: bound.geometry.coordinates }
   const detached = editRouteSegment(id, remove)
   assert.deepEqual(detached.segments[0].geometry.coordinates, candidate.points.filter((_, i) => i !== 1))
-  assert.equal(detached.segments[0].state, 'not_snapped')
+  assert.equal(detached.segments[0].state, 'snap_outdated')
   assert.equal(detached.segments[0].osmWayId, null)
   assert.deepEqual(detached.segments[0].surfaces, bound.surfaces.filter(f => f.source === 'manual'))
   const reattached = replayRouteEdit(id, 'undo', detached.history.undo!)
   assert.deepEqual(reattached.segments, saved.segments)
   const moved = editRouteSegment(id, { ...remove, kind: 'move', point: [60.0001, 56.0002] })
   assert.equal(moved.segments[0].state, 'snap_outdated')
+  const skip = { ...base, expected: moved.segments[0].geometry.coordinates, kind: 'doNotSnap' }
+  const excluded = editRouteSegment(id, { ...skip, value: true })
+  assert.deepEqual(excluded.segments[0], {
+    ...moved.segments[0], doNotSnap: true, state: 'not_snapped', osmWayId: null, updatedAt: excluded.segments[0].updatedAt
+  })
+  assert.throws(() => findSnap(seg.id), /отключена/)
+  const allowed = editRouteSegment(id, { ...skip, value: false })
+  assert.equal(allowed.segments[0].state, 'not_snapped')
+  const undoAllowed = replayRouteEdit(id, 'undo', allowed.history.undo!)
+  const undoSkip = replayRouteEdit(id, 'undo', undoAllowed.history.undo!)
+  assert.deepEqual(undoSkip.segments, moved.segments)
   const removedStale = editRouteSegment(id, { ...remove, expected: moved.segments[0].geometry.coordinates })
-  assert.equal(removedStale.segments[0].state, 'not_snapped')
+  assert.equal(removedStale.segments[0].state, 'snap_outdated')
   assert.equal(removedStale.segments[0].osmWayId, null)
   const undoStale = replayRouteEdit(id, 'undo', removedStale.history.undo!)
   assert.deepEqual(undoStale.segments, moved.segments)

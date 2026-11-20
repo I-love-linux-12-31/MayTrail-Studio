@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
 import { movableSegmentEnds, snappedNodeIds } from '@shared/variantPath'
+import { polylineMidpoint } from '@shared/distance'
 import { shiftedLine } from '@shared/archiveShift'
 import type { RouteDetails } from '@shared/ipc'
-import type { LineString, Position, SegmentState } from '@shared/model'
+import type { LineString, Position, Segment, SegmentState } from '@shared/model'
 import { resolveCssColor, type VariantStats } from '../lib/routeStats'
 import { bindLineDrag, enableTrackDrag } from './trackDrag'
 import { useMap } from './MapView'
@@ -83,6 +84,28 @@ function stateMarkHtml(svg: string): string {
   return `<svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`
 }
 
+function addStateMark(group: L.LayerGroup, segment: Segment): void {
+  const mark = STATE_MARK[segment.state]
+  if (!mark) return
+  const center = polylineMidpoint(segment.geometry.coordinates)
+  if (!center) return
+  L.marker([center[1], center[0]], {
+    icon: L.divIcon({ className: 'state-mark', html: stateMarkHtml(mark.svg), iconSize: [20, 20], iconAnchor: [10, 24] }),
+    title: mark.title, alt: mark.title, interactive: false, keyboard: false
+  }).addTo(group)
+}
+
+export function TrackStateMarks({ segments }: { segments: Segment[] }) {
+  const { map, isCurrent } = useMap()
+  useEffect(() => {
+    if (!isCurrent(map)) return
+    const group = L.layerGroup().addTo(map)
+    for (const segment of segments) addStateMark(group, segment)
+    return () => { group.remove() }
+  }, [map, segments])
+  return null
+}
+
 export function RouteLayers({
   interactive = true, differences, moveNodes, explicitMoveNodeId, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove,
   details,
@@ -129,9 +152,14 @@ export function RouteLayers({
       preview.setLatLngs(lines).bringToFront()
     }
 
+    const marked = new Set<number>()
     function addSegmentLine(segmentId: number, color: string, options: { weight: number; dashArray?: string; opacity: number }, variantId: number | null): void {
       const segment = segmentsById.get(segmentId)
       if (!segment) return
+      if (STATE_MARK[segment.state] && !marked.has(segment.id)) {
+        addStateMark(group, segment)
+        marked.add(segment.id)
+      }
       const latlngs = segment.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
       const dash = segment.state === 'not_matched' ? '2 7' : options.dashArray
       L.polyline(latlngs, { color, weight: options.weight, opacity: options.opacity, dashArray: dash, interactive: false }).addTo(group)
@@ -189,22 +217,9 @@ export function RouteLayers({
       }
     }
 
-    // Значки состояний участков активного варианта — в середине линии.
-    const active = variants.find(layer => layer.stats.variant.id === activeVariantId)
-    for (const segment of active?.stats.segments ?? []) {
-      const mark = STATE_MARK[segment.segment.state]
-      const coordinates = segment.segment.geometry.coordinates
-      if (!mark || coordinates.length === 0) continue
-      const [lng, lat] = coordinates[Math.floor(coordinates.length / 2)]
-      L.marker([lat, lng], {
-        icon: L.divIcon({ className: 'state-mark', html: stateMarkHtml(mark.svg), iconSize: [20, 20] }),
-        title: mark.title,
-        keyboard: false
-      }).addTo(group)
-    }
-
     // Узлы активного варианта с подписями «С», «1», «2»…, «Ф».
     const nodesById = new Map(details.nodes.map(node => [node.id, node]))
+    const active = variants.find(layer => layer.stats.variant.id === activeVariantId)
     const activeNodes = active?.stats.nodes ?? []
     activeNodes.forEach((nodeTime, position) => {
       const node = nodesById.get(nodeTime.nodeId)

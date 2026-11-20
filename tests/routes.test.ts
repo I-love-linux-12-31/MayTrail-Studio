@@ -24,6 +24,7 @@ import {
   updateSegment
 } from '../src/main/repository/route'
 import { createVariant, listVariantSegments, setVariantSegments } from '../src/main/repository/variant'
+import { polylineMidpoint } from '../src/shared/distance'
 import type { LineString, Node, Position } from '../src/shared/model'
 
 function createTestSegment(start: Node, end: Node, ...points: Position[]) {
@@ -225,6 +226,9 @@ function testDeleteSharedSegment(): void {
 }
 
 async function run(): Promise<void> {
+  const midpoint = polylineMidpoint([[0, 0], [0.001, 0], [0.01, 0], [0.01, 0.006]])
+  assert.ok(midpoint && Math.abs(midpoint[0] - 0.008) < 1e-8 && midpoint[1] === 0)
+  assert.deepEqual(polylineMidpoint([[0, 0], [0.01, 0]]), [0.005, 0])
   await withTestDatabase(testMagneticDrawing)
   await withTestDatabase(testJoinedTrailSnap)
   await withTestDatabase(testSnapAroundCorner)

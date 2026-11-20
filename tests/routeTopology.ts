@@ -169,7 +169,7 @@ export function testDirectEdits() {
     }
     const endpoint = segment.startNodeId === nodeId ? 0 : -1
     assert.deepEqual(segment.geometry.coordinates.at(endpoint), [60.01, 56.01])
-    assert.equal(segment.state, 'not_snapped')
+    assert.equal(segment.state, 'snap_outdated')
     assert.equal(segment.osmWayId, null)
     assert.deepEqual(segment.surfaces.map(f => f.source), ['manual'])
   }
@@ -179,7 +179,7 @@ export function testDirectEdits() {
   const shifted = shift()
   assert.deepEqual(shifted.nodes, before.nodes)
   assert.deepEqual(shifted.segments[0].geometry.coordinates, [points[0], [points[1][0] + 0.001, points[1][1] + 0.002], points[2]])
-  assert.equal(shifted.segments[0].state, 'not_snapped')
+  assert.equal(shifted.segments[0].state, 'snap_outdated')
   assert.deepEqual(shifted.segments.slice(1), before.segments.slice(1))
   assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', shifted.history.undo)), geometry(before))
   const remove = () => recordRouteEdit(routeId, () => deleteEditorNode(routeId, { nodeId, variantId, from: points[2] }))
@@ -198,6 +198,7 @@ export function testDirectEdits() {
   assert.notEqual(side.startNodeId, main.startNodeId)
   assert.deepEqual(cut.segments.find(s => s.id === before.segments[4].id), before.segments[4])
   for (const s of [side, main]) {
+    assert.equal(s.state, 'snap_outdated')
     assert.equal(s.osmWayId, null)
     assert.equal(s.surfaces.some(f => f.source === 'osm'), false)
     assert.deepEqual(s.geometry.coordinates[0], cut.nodes.filter(n => n.id === s.startNodeId).map(n => [n.lng,n.lat])[0])

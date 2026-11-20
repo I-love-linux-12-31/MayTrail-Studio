@@ -1,4 +1,5 @@
 import type { RouteDetails, VertexEdit } from './ipc'
+import { hadSnap } from './model'
 import type { LineString, Node, Position, Segment } from './model'
 import type { SnapCandidate } from './osm'
 import { archiveShiftGeometry, type ArchiveShift } from './archiveShift'
@@ -34,7 +35,7 @@ export function moveArchiveDraft(details: RouteDetails, shifts: ArchiveShift[]):
   }), segments: details.segments.map(s => {
     const geometry = geometries.get(s.id)
     return geometry ? { ...s, geometry, lengthM: polylineLengthM(geometry.coordinates),
-      state: s.state === 'snapped' ? 'snap_outdated' : s.state } : s
+      state: hadSnap(s) ? 'snap_outdated' : s.state } : s
   }) }
 }
 

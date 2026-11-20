@@ -168,6 +168,10 @@ const MIGRATIONS: readonly string[] = [
   `,
   `
   ALTER TABLE segment ADD COLUMN osm_way_parts TEXT;
+  `,
+  `
+  UPDATE segment SET state = 'not_snapped', osm_way_id = NULL, osm_way_parts = NULL
+  WHERE do_not_snap = 1 AND state = 'snap_outdated';
   `
 ]
 

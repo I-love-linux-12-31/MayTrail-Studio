@@ -1,5 +1,5 @@
 import { polylineLengthM } from './distance'
-import { isPosition, type Segment } from './model'
+import { hadSnap, isPosition, type Segment } from './model'
 
 type VertexChange = Pick<Segment, 'geometry' | 'state'> & { lengthM: number; osmWayId?: null }
 
@@ -22,8 +22,6 @@ export function applyVertexEdit(segment: Segment, edit: { kind?: unknown; index?
   const lengthM = polylineLengthM(points)
   if (!lengthM) return { error: 'Длина участка должна быть больше нуля' }
   const geometry = { type: 'LineString' as const, coordinates: points }
-  if (kind === 'remove' && (segment.state === 'snapped' || segment.state === 'snap_outdated' || segment.osmWayId !== null)) {
-    return { geometry, lengthM, state: 'not_snapped', osmWayId: null }
-  }
-  return { geometry, lengthM, state: segment.state === 'snapped' ? 'snap_outdated' : segment.state }
+  if (!hadSnap(segment)) return { geometry, lengthM, state: segment.state }
+  return { geometry, lengthM, state: 'snap_outdated', ...(kind === 'remove' && { osmWayId: null }) }
 }

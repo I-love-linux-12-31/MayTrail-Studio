@@ -1,7 +1,7 @@
 import { movableSegmentEnds, snappedNodeIds } from '@shared/variantPath'
 import { archiveShiftGeometry } from '@shared/archiveShift'
 import type { SegmentDetails } from '@shared/ipc'
-import { isPosition, type LineString, type Position } from '@shared/model'
+import { hadSnap, isPosition, type LineString, type Position } from '@shared/model'
 import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
 import { deleteSurface, polylineLengthM, updateSegment, updateSurface } from './repository'
@@ -15,7 +15,7 @@ export function writeMovedGeometry(segment: SegmentDetails, geometry: LineString
   if (!geometry.coordinates.every(isPosition)) throw new Error('Участок выходит за границы карты')
   const lengthM = polylineLengthM(geometry.coordinates)
   if (!lengthM) throw new Error('Длина участка должна быть больше нуля')
-  updateSegment(segment.id, { geometry, lengthM, state: 'not_snapped', osmWayId: null })
+  updateSegment(segment.id, { geometry, lengthM, state: hadSnap(segment) ? 'snap_outdated' : 'not_snapped', osmWayId: null })
   for (const surface of segment.surfaces) {
     if (surface.source === 'osm') deleteSurface(surface.id)
     else if (segment.lengthM && lengthM !== segment.lengthM) {

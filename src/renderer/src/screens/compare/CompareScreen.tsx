@@ -8,7 +8,7 @@ import { variantLines } from '@shared/variantPath'
 import { ActionDialog } from '../../components/ActionDialog'
 import { Icon, type IconName } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
-import { ArchiveSegmentPicker, TrackOverlay } from '../../components/MapLayers'
+import { ArchiveSegmentPicker, TrackOverlay, TrackStateMarks } from '../../components/MapLayers'
 import { Menu, useMenu } from '../../components/Menu'
 import { BasemapSwitch } from '../editor/LayerPanel'
 import { VertexHandles } from '../editor/VertexHandles'
@@ -290,6 +290,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             theme={basemap.theme}
           />
         )}
+        {draft && <TrackStateMarks segments={draft.visible} />}
         {tool === 'select' && draft && !saving && <>
           <ArchiveSegmentPicker segments={draft.visible} onPick={setSelectedId}
             onInsertMenu={(id, hit, x, y) => {

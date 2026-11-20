@@ -41,7 +41,7 @@ import { SegmentPanel } from './SegmentPanel'
 import { StatsPanel, type StatsTab } from './StatsPanel'
 import { useBasemap } from './useBasemap'
 import { SurfaceDialog } from './SurfaceDialog'
-import { SURFACES, type Surface } from '@shared/model'
+import { hadSnap, SURFACES, type Surface } from '@shared/model'
 
 // Редактор маршрута (ФТ-01–ФТ-08; макеты E1–E11, X1). Каркас: карта с
 // вариантами и узлами, панели вариантов, участков, статистики и слоёв
@@ -193,7 +193,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   function afterNodeMove(saved: EditorDetails, nodeId: number) {
     if (!workspace.settings?.suggestResnap || saved.route.doNotSnap) return
     const previouslyBound = new Set(details?.segments.filter(s => (s.startNodeId === nodeId || s.endNodeId === nodeId) &&
-      (s.osmWayId !== null || s.state === 'snapped' || s.state === 'snap_outdated')).map(s => s.id))
+      hadSnap(s)).map(s => s.id))
     const affected = saved.segments.filter(s => previouslyBound.has(s.id) && !s.doNotSnap)
     if (!affected.length) return
     toasts.show({ text: `Привязка снята с участков: ${affected.length}`,
@@ -916,7 +916,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
       {dialog?.kind === 'resnap' && (
         <Modal title="Перепривязка участков" onClose={() => setDialog(null)}>
-          {details?.segments.filter(s => dialog.ids.includes(s.id) && s.state === 'not_snapped').map(segment => {
+          {details?.segments.filter(s => dialog.ids.includes(s.id) && s.state === 'snap_outdated').map(segment => {
             const owners = variantLayers.filter(v => v.stats.variant.segmentIds.includes(segment.id))
             const first = owners[0]?.stats
             const step = first?.segments.find(s => s.segment.id === segment.id)

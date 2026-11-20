@@ -1,5 +1,5 @@
 import type { SegmentDetails } from '@shared/ipc'
-import { isPosition, type Position } from '@shared/model'
+import { hadSnap, isPosition, type Position } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { getRouteDetails } from './routeOverview'
 import { createNode, createSegment, createSurface, createVariant, deleteNode, deleteSegment, deleteSurface,
@@ -53,7 +53,8 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
     const lengthM = polylineLengthM(coordinates)
     if (lengthM > 0) {
       joinedId = createSegment({ routeId, startNodeId: trunk.steps[turn - 1].start, endNodeId: trunk.steps[turn].end,
-        geometry: { type: 'LineString', coordinates }, lengthM, doNotSnap: pair.some(s => s.doNotSnap) }).id
+        geometry: { type: 'LineString', coordinates }, lengthM, state: pair.some(hadSnap) ? 'snap_outdated' : 'not_snapped',
+        doNotSnap: pair.some(s => s.doNotSnap) }).id
       copySurfaces(pair[0], joinedId, left.from, left.to, 0, reverseLeft)
       copySurfaces(pair[1], joinedId, right.from, right.to, lengthM - (right.to - right.from), reverseRight)
     }
@@ -93,7 +94,7 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
     updateSegment(segment.id, { geometry: { type: 'LineString', coordinates: remaining }, lengthM,
       startNodeId: start ? newNode(remaining[0]) : segment.startNodeId,
       endNodeId: end ? newNode(remaining[remaining.length - 1]) : segment.endNodeId,
-      state: 'not_snapped', osmWayId: null })
+      state: hadSnap(segment) ? 'snap_outdated' : 'not_snapped', osmWayId: null })
     for (const surface of segment.surfaces) deleteSurface(surface.id)
     copySurfaces(segment, segment.id, from, to)
   }
