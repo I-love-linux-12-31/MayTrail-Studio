@@ -165,6 +165,9 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE osm_way ADD COLUMN for_editor INTEGER NOT NULL DEFAULT 0;
   CREATE TABLE osm_editor_cell (cell TEXT PRIMARY KEY);
+  `,
+  `
+  ALTER TABLE segment ADD COLUMN osm_way_parts TEXT;
   `
 ]
 

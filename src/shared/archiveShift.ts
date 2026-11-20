@@ -17,7 +17,7 @@ export function shiftedLine(segment: Segment, start: Position, middle: Position,
   }) }
 }
 
-export function archiveShiftGeometry(details: RouteDetails, shifts: ArchiveShift[]) {
+export function archiveShiftGeometry(details: RouteDetails, shifts: ArchiveShift[], fixedNodes?: ReadonlySet<number>) {
   const offsets = new Map(shifts.map(s => [s.segmentId, s.offset]))
   const all = offsets.get(null) ?? zero
   const nodeOffsets = new Map<number, Position>()
@@ -28,6 +28,7 @@ export function archiveShiftGeometry(details: RouteDetails, shifts: ArchiveShift
     const delta = offsets.get(s.id)
     if (!delta) continue
     for (const id of new Set([s.startNodeId, s.endNodeId])) {
+      if (fixedNodes?.has(id)) continue
       const [x, y] = nodeOffsets.get(id) ?? zero
       nodeOffsets.set(id, [x + delta[0], y + delta[1]])
     }

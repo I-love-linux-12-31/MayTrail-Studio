@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
+import { movableSegmentEnds, snappedNodeIds } from '@shared/variantPath'
 import { shiftedLine } from '@shared/archiveShift'
 import type { RouteDetails } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
@@ -48,6 +49,7 @@ function locateEdge(map: L.Map, vertices: L.LatLng[], event: L.LeafletMouseEvent
 interface RouteLayersProps {
   interactive?: boolean
   differences: boolean
+  explicitMoveNodeId: number | null
   moveNodes: boolean
   onSegmentMove?: (id: number, variantId: number | null, delta: Position) => void
   onNodeDelete: (id: number) => void
@@ -82,7 +84,7 @@ function stateMarkHtml(svg: string): string {
 }
 
 export function RouteLayers({
-  interactive = true, differences, moveNodes, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove,
+  interactive = true, differences, moveNodes, explicitMoveNodeId, onNodeMove, onNodeMenu, onNodeDelete, onSegmentMove,
   details,
   variants,
   activeVariantId,
@@ -105,6 +107,7 @@ export function RouteLayers({
     const preview = L.polyline([], { color: resolveCssColor('var(--accent)'), weight: 4, interactive: false }).addTo(group)
     const segmentsById = new Map(details.segments.map(segment => [segment.id, segment]))
 
+    const pinned = snappedNodeIds(details.segments)
     const locked = new Set(details.variants.filter(v => v.status !== 'draft').flatMap(v => v.segmentIds))
     const lockedEnds = new Set(details.segments.filter(s => locked.has(s.id)).flatMap(s => [s.startNodeId, s.endNodeId]))
     const adjacent = new Map<number, RouteDetails['segments']>()
@@ -119,6 +122,7 @@ export function RouteLayers({
       if (!delta[0] && !delta[1]) { preview.setLatLngs([]); return }
       const zero: Position = [0, 0]
       const affected = new Set(nodeIds.flatMap(id => adjacent.get(id) ?? []))
+      if (whole !== null) affected.add(segmentsById.get(whole)!)
       const lines = Array.from(affected, s => shiftedLine(s, nodeIds.includes(s.startNodeId) ? delta : zero,
         s.id === whole ? delta : zero, nodeIds.includes(s.endNodeId) ? delta : zero)
         .coordinates.map(([lng, lat]) => L.latLng(lat, lng)))
@@ -143,9 +147,10 @@ export function RouteLayers({
         handlersRef.current.onSegmentContextMenu(segment.id, variantId, event.originalEvent.clientX, event.originalEvent.clientY, locateEdge(map!, latlngs, event))
       })
       hit.addTo(group)
-      if (moveSegments && !lockedEnds.has(segment.startNodeId) && !lockedEnds.has(segment.endNodeId)) {
+      const ends = movableSegmentEnds(segment, pinned)
+      if (moveSegments && ends && !locked.has(segment.id) && !ends.some(id => lockedEnds.has(id))) {
         cleanups.push(bindLineDrag(map!, hit,
-          delta => previewShift([segment.startNodeId, segment.endNodeId], segmentId, delta),
+          delta => previewShift(ends, segmentId, delta),
           delta => handlersRef.current.onSegmentMove?.(segmentId, variantId, delta)))
       }
     }
@@ -212,8 +217,8 @@ export function RouteLayers({
           html: glyph,
           iconSize: [20, 20]
         }),
-        title: nodeTime.label,
-        interactive, draggable: moveNodes, keyboard: interactive
+        title: pinned.has(node.id) ? `${nodeTime.label} · закреплён на тропе` : nodeTime.label,
+        interactive, draggable: moveNodes && (explicitMoveNodeId === null || node.id === explicitMoveNodeId), keyboard: interactive
       }).addTo(group)
       const openNodeMenu = (event: L.LeafletMouseEvent) => {
         L.DomEvent.stop(event.originalEvent)
@@ -254,7 +259,7 @@ export function RouteLayers({
       cleanups.forEach(cleanup => cleanup())
       group.remove()
     }
-  }, [interactive, differences, moveNodes, moveSegments, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
+  }, [interactive, differences, moveNodes, explicitMoveNodeId, moveSegments, map, details, variants, activeVariantId, selectedSegmentId, showHiddenDashed, theme])
 
   return null
 }

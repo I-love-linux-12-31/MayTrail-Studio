@@ -1,10 +1,9 @@
 import type { RouteDetails } from '@shared/ipc'
 import { projectOnEdge } from '@shared/magneticLine'
-import { isPosition, type OsmWay } from '@shared/model'
+import { isPosition, type OsmWay, type Surface } from '@shared/model'
 import { openDatabase } from './database'
 import {
   createNode,
-  createSurface,
   getOsmWay,
   createRoute,
   createSegment,
@@ -14,6 +13,7 @@ import {
   polylineLengthM,
   setVariantSegments
 } from './repository'
+import { bindSegmentWays } from './osm/segmentBindings'
 import { branchPrefix } from './routeTopology'
 import { copyRouteContents, startFromArchive } from './routeManagement'
 import { getRouteDetails } from './routeOverview'
@@ -66,7 +66,7 @@ export function drawRouteLine(request: unknown): RouteDetails {
       throw new Error('Точки и привязки линии расходятся')
     }
     const cache = new Map<string, OsmWay>()
-    const runs: { way?: OsmWay; start: number; end: number }[] = []
+    const runs: { start: number; end: number; parts: { osmId: string; surface: Surface; endIndex: number }[] }[] = []
     for (let i = 1; i < points.length; i++) {
       const edge = Array.isArray(edges) ? edges[i - 1] : null
       let way: OsmWay | undefined
@@ -80,9 +80,19 @@ export function drawRouteLine(request: unknown): RouteDetails {
         }
         cache.set(way.osmId, way)
       }
-      const last = runs.at(-1)
-      if (last && last.way === way) last.end = i
-      else runs.push({ way, start: i - 1, end: i })
+      if (points[i - 1][0] === points[i][0] && points[i - 1][1] === points[i][1]) continue
+      let run = runs.at(-1)
+      if (!run || Boolean(run.parts.length) !== Boolean(way)) {
+        run = { start: i - 1, end: i, parts: [] }
+        runs.push(run)
+      }
+      run.end = i
+      if (way) {
+        const previous = run.parts.at(-1)
+        const endIndex = i - run.start
+        if (previous?.osmId === way.osmId) previous.endIndex = endIndex
+        else run.parts.push({ osmId: way.osmId, surface: way.surface, endIndex })
+      }
     }
     const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0])
     let start = branch?.node ?? createNode(routeId, lat, lng)
@@ -94,9 +104,9 @@ export function drawRouteLine(request: unknown): RouteDetails {
       const lengthM = polylineLengthM(coordinates)
       const segment = createSegment({
         routeId, startNodeId: start.id, endNodeId: end.id, geometry: { type: 'LineString', coordinates },
-        lengthM, doNotSnap: route.doNotSnap, state: run.way ? 'snapped' : 'not_snapped', osmWayId: run.way?.osmId ?? null
+        lengthM, doNotSnap: route.doNotSnap
       })
-      if (run.way) createSurface({ segmentId: segment.id, source: 'osm', surface: run.way.surface, fromM: 0, toM: lengthM })
+      if (run.parts.length) bindSegmentWays(segment.id, coordinates, run.parts)
       ids.push(segment.id)
       start = end
     }

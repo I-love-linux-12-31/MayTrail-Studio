@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { drawingNetwork } from '../src/shared/magneticLine'
-import { openDatabase } from '../src/main/database'
+import { closeDatabase, openDatabase } from '../src/main/database'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { getRouteDetails } from '../src/main/routeOverview'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
@@ -10,12 +10,199 @@ import { searchSegmentRoads, segmentCells } from '../src/main/osm/segmentRoads'
 import { prefetchRouteRoads } from '../src/main/osm/prefetch'
 import { findSnap } from '../src/main/osm/snapping'
 import { editRouteSegment } from '../src/main/segmentEditing'
-import { createSurface, replaceOsmWays, type OsmWayInput } from '../src/main/repository'
+import { createSurface, replaceOsmWays, setVariantSegments, updateVariant, type OsmWayInput } from '../src/main/repository'
 import type { Position } from '../src/shared/model'
 
 function way(id: string, ...points: Position[]): OsmWayInput {
   return { osmId: id, tags: { highway: 'path', name: 'Лесная тропа' }, surface: 'trail', geometry: { type: 'LineString', coordinates: points } }
 }
+export function testJoinedTrailSnap() {
+  const a: Position = [60, 56], b: Position = [60.0005, 56], c: Position = [60.001, 56], d: Position = [60.0015, 56]
+  const trail = [way('31', b, a), { ...way('32', b, c), surface: 'ground' as const }, way('33', d, c)]
+  const parallel = way('40', [a[0], 56.00022], [d[0], 56.00022])
+  for (const reverse of [false, true]) {
+    const points: Position[] = [[a[0], 56.00004], [d[0], 56.00004]]
+    if (reverse) points.reverse()
+    const routeId = createEmptyRoute({ name: 'Составная тропа', year: 2027, doNotSnap: false })
+    const { segments: [segment], variants: [variant] } = drawRouteLine({ routeId, existingVariantCount: 0, points })
+    createSurface({ segmentId: segment.id, surface: 'asphalt', source: 'manual', fromM: 25, toM: 70 })
+    const before = openRouteEditor(routeId)
+    replaceOsmWays([...trail, parallel])
+    const [nearest, road] = findSnap(segment.id)
+    assert.equal(road.osmId, '40')
+    assert.equal(nearest.partial, false)
+    const ids = (reverse ? [...trail].reverse() : trail).map(w => w.osmId)
+    assert.deepEqual(nearest.parts?.map(p => p.osmId), ids)
+    const edit = { kind: 'applySnap', segmentId: segment.id, variantId: variant.id, expected: points, candidate: nearest }
+    const saved = editRouteSegment(routeId, edit)
+    assert.equal(saved.segments.length, 1)
+    assert.deepEqual(saved.nodes.map(n => n.id), before.nodes.map(n => n.id))
+    assert.deepEqual(saved.variants[0].segmentIds, [segment.id])
+    const bound = saved.segments[0]
+    closeDatabase()
+    assert.deepEqual(getRouteDetails(routeId).segments, saved.segments)
+    assert.deepEqual(bound.osmWayParts?.map(p => p.osmId), ids)
+    assert.equal(bound.osmWayParts?.at(-1)?.endFraction, 1)
+    assert.deepEqual(bound.surfaces.map(f => [f.surface, f.source]), [['trail', 'osm'], ['asphalt', 'manual'], ['trail', 'osm']])
+    const reset = editRouteSegment(routeId, { ...edit, expected: bound.geometry.coordinates,
+      kind: 'resetOsmSurface', expectedSurfaceIds: bound.surfaces.map(f => f.id) })
+    const ranges = reset.segments[0].surfaces
+    assert.deepEqual(ranges.map(f => f.surface), ['trail', 'ground', 'trail'])
+    assert.equal(ranges[0].toM, ranges[1].fromM)
+    assert.equal(ranges[1].toM, ranges[2].fromM)
+    const split = editRouteSegment(routeId, { ...edit, expected: bound.geometry.coordinates, kind: 'split',
+      index: 1, point: bound.geometry.coordinates[1] })
+    assert.deepEqual(split.segments.flatMap(s => s.osmWayParts?.map(p => p.osmId) ?? [s.osmWayId]), ids)
+    replayRouteEdit(routeId, 'undo', split.history.undo!)
+    replayRouteEdit(routeId, 'undo', reset.history.undo!)
+    assert.deepEqual(replayRouteEdit(routeId, 'undo', saved.history.undo!).segments, before.segments)
+    replaceOsmWays([trail[0], trail[2], parallel])
+    assert.throws(() => editRouteSegment(routeId, edit), /Предложение изменилось/)
+    assert.ok(findSnap(segment.id).every(candidate => !candidate.parts))
+  }
+}
+
+export function testSnapAroundCorner() {
+  const start: Position = [60, 56], turn: Position = [60, 56.0015], finish: Position = [60.003, 56.0015]
+  const vertical = way('71', start, turn, [60, 56.002])
+  const horizontal = way('72', [59.9995, turn[1]], turn, finish)
+  const shortcut = way('73', start, finish)
+  const points: Position[] = [[start[0], start[1] + 0.00003], turn, [finish[0] - 0.0001, finish[1]]]
+  const routeId = createEmptyRoute({ name: 'Поворот у перекрёстка', year: 2027, doNotSnap: false })
+  const { segments: [segment], variants: [variant] } = drawRouteLine({ routeId, existingVariantCount: 0, points })
+  const before = openRouteEditor(routeId)
+  replaceOsmWays([vertical, horizontal, shortcut])
+  const [candidate] = findSnap(segment.id)
+  assert.equal(candidate.partial, false)
+  assert.deepEqual(candidate.parts?.map(part => part.osmId), ['71', '72'])
+  assert.ok(candidate.points.some(p => p[0] === turn[0] && p[1] === turn[1]))
+  const saved = editRouteSegment(routeId, { kind: 'applySnap', segmentId: segment.id, variantId: variant.id,
+    expected: points, candidate })
+  assert.equal(saved.segments.length, 1)
+  assert.deepEqual(saved.segments[0].osmWayParts?.map(p => p.osmId), ['71', '72'])
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', saved.history.undo).segments, before.segments)
+  // Геометрическое пересечение без общей вершины OSM не даёт перехода.
+  replaceOsmWays([vertical, way('72', [59.9995, turn[1]], finish), shortcut])
+  const partial = findSnap(segment.id)
+  assert.ok(partial.length > 0 && partial.every(c => c.partial))
+}
+
+export function testSnapTrailBoundary() {
+  const start: Position = [60, 56], turn: Position = [60, 56.0015], exit: Position = [60.003, 56.0015]
+  const forest: Position = [60.003, 56.003]
+  const beforeRoad: Position = [59.998, 56]
+  replaceOsmWays([way('201', start, turn, [60, 56.002]), way('202', turn, exit)])
+  for (const points of [[start, turn, exit, forest], [forest, exit, turn, start], [beforeRoad, start, turn, exit, forest]]) {
+    const routeId = createEmptyRoute({ name: 'Из тропы в лес', year: 2027, doNotSnap: false })
+    const { segments: [segment], variants: [variant] } = drawRouteLine({ routeId, points, existingVariantCount: 0 })
+    const before = openRouteEditor(routeId)
+    const candidate = findSnap(segment.id).find(c => c.parts?.length === 2)!
+    assert.ok(candidate?.partial)
+    const saved = editRouteSegment(routeId, { kind: 'applySnap', segmentId: segment.id, variantId: variant.id,
+      expected: points, candidate })
+    const bound = saved.segments.filter(s => s.state === 'snapped')
+    assert.equal(bound.length, 1)
+    assert.equal(saved.segments.length, points.length === 5 ? 3 : 2)
+    assert.deepEqual(bound[0].geometry.coordinates, points[0] === forest ? [exit, turn, start] : [start, turn, exit])
+    assert.ok(saved.nodes.some(n => n.lng === exit[0] && n.lat === exit[1]))
+    assert.ok(!saved.nodes.some(n => n.lng === turn[0] && n.lat === turn[1]))
+    const restored = replayRouteEdit(routeId, 'undo', saved.history.undo!)
+    assert.deepEqual(restored.nodes, before.nodes)
+    assert.deepEqual(restored.segments, before.segments)
+  }
+}
+
+export function testSnapEndpoints() {
+  const a: Position = [60, 56], b: Position = [60.002, 56]
+  const start: Position = [60, 56.00001], finish: Position = [60.002, 56.00001]
+  // Геометрия прежней привязки содержит и исходные концы, и их проекции.
+  const legacy = [start, a, b, finish]
+  const routeId = createEmptyRoute({ name: 'Концы на тропе', year: 2027, doNotSnap: false })
+  const { segments: [segment], variants: [variant] } = drawRouteLine({ routeId, existingVariantCount: 0, points: legacy })
+  const fork = drawRouteLine({ routeId, existingVariantCount: 1, points: [finish, [60.003, 56.001]],
+    branch: { nodeId: segment.endNodeId, variantId: variant.id, index: 1 } })
+  const branch = fork.segments[1]
+  replaceOsmWays([way('81', a, b)])
+  const before = openRouteEditor(routeId)
+  const edit = (expected: Position[]) => editRouteSegment(routeId, { kind: 'applySnap', segmentId: segment.id,
+    variantId: variant.id, expected, candidate: findSnap(segment.id)[0] })
+  const saved = edit(legacy)
+  assert.deepEqual(saved.segments[0].geometry.coordinates, [a, b])
+  assert.deepEqual(saved.nodes.map(n => [n.lng, n.lat]), [a, b, branch.geometry.coordinates[1]])
+  assert.deepEqual(saved.segments[1].geometry.coordinates[0], b)
+  const repeated = edit([a, b])
+  assert.deepEqual(repeated.nodes, saved.nodes)
+  assert.deepEqual(repeated.segments.map(s => s.geometry), saved.segments.map(s => s.geometry))
+  if (saved.history.undo !== repeated.history.undo) replayRouteEdit(routeId, 'undo', repeated.history.undo!)
+  const undo = replayRouteEdit(routeId, 'undo', saved.history.undo!)
+  assert.deepEqual(undo.nodes, before.nodes)
+  assert.deepEqual(undo.segments, before.segments)
+
+  // Соседняя утверждённая ветвь закрепляет общий узел.
+  // Утверждаем отдельную ветвь без общего префикса.
+  setVariantSegments(fork.variants[1].id, [branch.id])
+  updateVariant(fork.variants[1].id, { status: 'approved' })
+  const protectedSnap = edit(legacy)
+  assert.deepEqual(protectedSnap.segments[0].geometry.coordinates, [a, b, finish])
+  assert.deepEqual(protectedSnap.segments[1], branch)
+}
+
+export function testSnapSharedAnchors() {
+  const a: Position = [60, 56], b: Position = [60.002, 56], c: Position = [60.004, 56], d: Position = [60.006, 56]
+  const mid: Position = [60.003, 56.00003]
+  for (const anchoredFinish of [false, true]) {
+    const routeId = createEmptyRoute({ name: 'Общий узел', year: 2027, doNotSnap: false })
+    const offset = 0.00008
+    const roadStart: Position = [b[0], b[1] + offset], roadEnd: Position = [c[0], c[1] + offset]
+    replaceOsmWays([way('41', a, b), way('42', roadStart, roadEnd), way('43', c, d)])
+    openRouteEditor(routeId)
+    const root = drawRouteLine({ routeId, existingVariantCount: 0, points: [a, b, mid, c, d] })
+    const variantId = root.variants[0].id
+    const splitAt = (segment: typeof root.segments[number], index: number) => editRouteSegment(routeId, {
+      kind: 'split', variantId, segmentId: segment.id, expected: segment.geometry.coordinates,
+      index, point: segment.geometry.coordinates[index]
+    })
+    const [, rest] = splitAt(root.segments[0], 1).segments
+    const [first, middle, last] = splitAt(rest, 2).segments
+    const attach = (segment: typeof first, osmId: string) => editRouteSegment(routeId, {
+      kind: 'applySnap', variantId, segmentId: segment.id, expected: segment.geometry.coordinates,
+      candidate: findSnap(segment.id, osmId)[0]
+    })
+    attach(first, '41')
+    if (anchoredFinish) attach(last, '43')
+    const before = openRouteEditor(routeId)
+    const shift = editRouteSegment(routeId, { kind: 'shift', variantId, segmentId: middle.id,
+      expected: middle.geometry.coordinates, offset: [0, offset] })
+    assert.deepEqual(shift.segments[0], before.segments[0])
+    assert.deepEqual(shift.segments[1].geometry.coordinates, [b, [mid[0], mid[1] + offset], anchoredFinish ? c : roadEnd])
+    if (anchoredFinish) assert.deepEqual(shift.segments[2], before.segments[2])
+    else assert.deepEqual(shift.segments[2].geometry.coordinates, [roadEnd, d])
+    replayRouteEdit(routeId, 'undo', shift.history.undo!)
+    const matched = attach(middle, '42')
+    const path = matched.variants[0].segmentIds.map(id => matched.segments.find(s => s.id === id)!)
+    assert.deepEqual(path[0], before.segments[0])
+    assert.deepEqual(path[1].geometry.coordinates, [b, roadStart])
+    assert.equal(path[1].state, 'not_snapped')
+    assert.deepEqual(path[1].surfaces, [])
+    assert.deepEqual(path[2].geometry.coordinates, [roadStart, roadEnd])
+    assert.equal(path[2].osmWayId, '42')
+    assert.equal(path[2].surfaces[0].toM, path[2].lengthM)
+    assert.equal(path[0].endNodeId, path[1].startNodeId)
+    assert.equal(path[1].endNodeId, path[2].startNodeId)
+    if (anchoredFinish) {
+      assert.deepEqual(path[3].geometry.coordinates, [roadEnd, c])
+      assert.equal(path[3].state, 'not_snapped')
+      assert.deepEqual(path[4], before.segments[2])
+    } else assert.deepEqual(path[3].geometry.coordinates, [roadEnd, d])
+    assert.throws(() => editRouteSegment(routeId, { kind: 'shift', variantId, segmentId: path[1].id,
+      expected: path[1].geometry.coordinates, offset: [0, offset] }), /закреплён/)
+    const undo = replayRouteEdit(routeId, 'undo', matched.history.undo!)
+    assert.deepEqual(undo.nodes, before.nodes)
+    assert.deepEqual(undo.segments, before.segments)
+    assert.deepEqual(replayRouteEdit(routeId, 'redo', undo.history.redo!).segments, matched.segments)
+  }
+}
+
 export function testMagneticDrawing() {
   const a: Position = [30, 56], bend: Position = [30.001, 56.001], fork: Position = [30.002, 56]
   const end: Position = [30.003, 56], island: Position = [30.005, 56]
@@ -41,9 +228,10 @@ export function testMagneticDrawing() {
   assert.throws(() => drawRouteLine({ ...request, points: [a, end, fork, end, island] }), /Геометрия тропы/)
   assert.equal(getRouteDetails(routeId).nodes.length, 0)
   const result = recordRouteEdit(routeId, () => drawRouteLine(request))
-  assert.deepEqual(result.segments.map(s => [s.state, s.osmWayId]), [['snapped', '11'], ['snapped', '12'], ['not_snapped', null]])
-  assert.deepEqual(result.segments[0].geometry.coordinates, [a, bend, fork])
-  assert.equal(result.segments[0].surfaces[0].surface, 'trail')
+  assert.deepEqual(result.segments.map(s => [s.state, s.osmWayId]), [['snapped', '11'], ['not_snapped', null]])
+  assert.deepEqual(result.segments[0].geometry.coordinates, [a, bend, fork, end])
+  assert.deepEqual(result.segments[0].osmWayParts?.map(p => p.osmId), ['11', '12'])
+  assert.deepEqual(result.segments[0].surfaces.map(f => f.surface), ['trail'])
   assert.equal(result.segments[0].endNodeId, result.segments[1].startNodeId)
   assert.equal(replayRouteEdit(routeId, 'undo', result.history.undo).variants.length, 0)
 }

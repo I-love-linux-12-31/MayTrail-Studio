@@ -47,6 +47,8 @@ import { SURFACES, type Surface } from '@shared/model'
 // вариантами и узлами, панели вариантов, участков, статистики и слоёв
 // работают на данных из базы. Правки линии и действия истории сохраняются при завершении.
 
+type MoveTarget = { nodeId: number; variantId: number; label: string }
+
 const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
 
 type RightPanel = { kind: 'segment' } | { kind: 'stats'; tab: StatsTab; differences?: boolean; comparisonIds?: number[] } | null
@@ -79,6 +81,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const { snap, clearSnap, searchSnap, chooseSnap } = useSnapSearch(routeId)
   const [layersOpen, setLayersOpen] = useState(false)
   const [tool, setTool] = useState<ToolId>('select')
+  const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null)
+  const explicitMove = tool === 'move' && moveTarget?.variantId === activeVariantId ? moveTarget : null
   const [newVariantOnly, setNewVariantOnly] = useState(false)
   const [branchStart, setBranchStart] = useState<BranchStart | null>(null)
   const [magneticLine, setMagneticLine] = useState(false)
@@ -180,6 +184,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   function acceptChanges(saved: EditorDetails): void {
     clearSnap()
     setDetails(saved)
+    setMoveTarget(null)
     setTool(current => current === 'snap' ? 'select' : current)
     setActiveVariantId(current => saved.variants.some(v => v.id === current) ? current : saved.variants[0]?.id ?? null)
     setSelectedSegmentId(current => saved.segments.some(seg => seg.id === current) ? current : null)
@@ -534,7 +539,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     toasts.show({ kind: 'success', text: 'Сохранено' })
   }, [toasts])
 
-  function chooseTool(next: ToolId, newVariant = false): void {
+  function chooseTool(next: ToolId, newVariant = false, nodeToMove: MoveTarget | null = null): void {
     if (savingLine || editing.current || dialog !== null) return
     if (next === 'snap') {
       if (snapDisabledReason) return
@@ -555,6 +560,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       if (next === 'line' || rightPanel?.kind === 'stats') setRightPanel(null)
       setLayersOpen(false)
     }
+    setMoveTarget(nodeToMove)
     setNewVariantOnly(next === 'line' && newVariant)
     setBranchStart(null)
     clearSnap()
@@ -620,8 +626,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           <RouteLayers
             interactive={tool !== 'line' && tool !== 'snap'}
             differences={highlightComparison}
+            explicitMoveNodeId={explicitMove?.nodeId ?? null}
             moveNodes={(tool === 'move' || tool === 'select') && !details.route.isArchive && !editPending}
-            onSegmentMove={(tool === 'select' || tool === 'move') && !details.route.isArchive && !editPending
+            onSegmentMove={(tool === 'select' || tool === 'move' && !explicitMove) && !details.route.isArchive && !editPending
               ? (id, variantId, offset) => edit(id, variantForSegment(id, variantId), { kind: 'shift', offset }) : undefined}
             onNodeDelete={deleteNode}
             onNodeMenu={(index, x, y, contextMenu) => {
@@ -645,7 +652,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 ...(finish ? [{ label: `Продолжить вариант ${finish.label}`, icon: 'pencil' as const,
                   disabled: finish.locked, onSelect: () => startBranch(finish) }] : []),
                 { label: 'Начать ответвление отсюда', icon: 'gitFork', onSelect: () => startBranch(start) },
-                { label: 'Переместить узел', icon: 'move', onSelect: () => chooseTool('move') },
+                { label: 'Переместить узел', icon: 'move', disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status === 'archived'),
+                  onSelect: () => chooseTool('move', false, start) },
                 { label: 'Удалить узел', icon: 'trash', shortcut: 'Del / ⌫', danger: true,
                   disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status !== 'draft'),
                   onSelect: () => deleteNode(start.nodeId) }
@@ -654,6 +662,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             onNodeMove={(nodeId, to, distanceM) => {
               const node = details.nodes.find(n => n.id === nodeId)
               if (!node || editing.current || dialog) return
+              setMoveTarget(null)
               const { variants } = nodeConnections(details, nodeId)
               if (variants.some(v => v.status === 'archived')) {
                 toasts.show({ text: 'Узел входит в архивный вариант' })
@@ -865,7 +874,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                     : snap.choices.length ? TOOLS.snap.hint
                     : `В пределах ${settings?.snapToleranceM ?? 25} м подходящих троп нет`}
                 </span>
-              ) : <span className="muted">{savingLine ? 'Сохранение…' : tool === 'line' && magnetic ? drawStatus : TOOLS[tool].hint}</span>}
+              ) : explicitMove ? <span className="muted">Перетащите «{explicitMove.label}» · Esc — отмена</span>
+                : <span className="muted">{savingLine ? 'Сохранение…' : tool === 'line' && magnetic ? drawStatus : TOOLS[tool].hint}</span>}
               {tool === 'snap' && snap?.phase === 'error' && selectedSegmentId !== null && (
                 <Button small onClick={() => void searchSnap(selectedSegmentId, 'map')}>Повторить поиск</Button>
               )}

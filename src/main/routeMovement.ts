@@ -1,3 +1,4 @@
+import { movableSegmentEnds, snappedNodeIds } from '@shared/variantPath'
 import { archiveShiftGeometry } from '@shared/archiveShift'
 import type { SegmentDetails } from '@shared/ipc'
 import { isPosition, type LineString, type Position } from '@shared/model'
@@ -24,12 +25,30 @@ export function writeMovedGeometry(segment: SegmentDetails, geometry: LineString
   }
 }
 
+/** Узел и все примыкающие концы получают одну и ту же координату. */
+export function writeMovedNodes(moved: Map<number, Position>, segments: SegmentDetails[], operation: 'moveNode' | 'snap'): void {
+  for (const segment of segments) {
+    const start = moved.get(segment.startNodeId), end = moved.get(segment.endNodeId)
+    if (!start && !end) continue
+    if (operation === 'snap' && segment.state === 'snapped') throw new Error('Узел закреплён привязкой к тропе')
+    const coords = segment.geometry.coordinates.slice()
+    if (start) coords[0] = start
+    if (end) coords[coords.length - 1] = end
+    const distinct = coords.filter((p, i) => !i || p[0] !== coords[i - 1][0] || p[1] !== coords[i - 1][1])
+    writeMovedGeometry(segment, { type: 'LineString', coordinates: distinct })
+  }
+  for (const [id, point] of moved) writeNodePosition(id, point)
+}
+
 export function shiftEditorSegment(routeId: number, segmentId: number, offset: unknown): void {
   if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) throw new Error('Некорректный сдвиг')
   const delta: Position = [offset[0], offset[1]]
   if (!delta[0] && !delta[1]) return
   const details = getRouteDetails(routeId)
-  const { nodeOffsets, geometries } = archiveShiftGeometry(details, [{ segmentId, offset: delta }])
+  const segment = details.segments.find(s => s.id === segmentId)
+  const pinned = snappedNodeIds(details.segments)
+  if (!segment || !movableSegmentEnds(segment, pinned)) throw new Error('Участок закреплён привязкой к тропе')
+  const { nodeOffsets, geometries } = archiveShiftGeometry(details, [{ segmentId, offset: delta }], pinned)
   if (details.variants.some(v => v.status !== 'draft' && v.segmentIds.some(id => geometries.has(id)))) {
     throw new Error('Связанный участок входит в утверждённый или архивный вариант')
   }

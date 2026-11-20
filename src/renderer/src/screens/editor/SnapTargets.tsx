@@ -57,7 +57,7 @@ export function SnapTargets<T extends { name: string; partial: boolean; points: 
       target.line.setStyle({ color: '#ff4f1f', weight: 3.5, opacity: 1 }).bringToFront()
       preview.setLatLngs(target.candidate.points.map(([lng, lat]) => L.latLng(lat, lng))).addTo(group).bringToFront()
       const label = document.createElement('span')
-      label.textContent = target.candidate.name + (target.candidate.partial ? ' · часть участка' : '')
+      label.textContent = target.candidate.name + (target.candidate.partial ? ' · часть участка' : ' · весь участок')
       tooltip.setContent(label)
     }
 

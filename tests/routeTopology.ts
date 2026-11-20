@@ -160,33 +160,30 @@ export function testDirectEdits() {
   }
   const before = openRouteEditor(routeId)
   const geometry = (data: typeof before) => [data.nodes, data.segments, data.variants]
-  const checkDetached = (data: typeof before) => {
-    for (const s of data.segments.slice(0, 4)) {
-      assert.equal(s.state, 'not_snapped')
-      assert.equal(s.osmWayId, null)
-      assert.deepEqual(s.surfaces.map(f => f.source), ['manual'])
-      assert.ok(Math.abs(s.surfaces[0].toM - s.lengthM) < 1e-7)
+  const move = () => recordRouteEdit(routeId, () => moveEditorNode(routeId, { nodeId, from: points[2], to: [60.01, 56.01] }))
+  const moved = move()
+  for (const segment of moved.segments) {
+    if (segment.startNodeId !== nodeId && segment.endNodeId !== nodeId) {
+      assert.deepEqual(segment, before.segments.find(s => s.id === segment.id))
+      continue
     }
-    assert.deepEqual(data.segments[4], before.segments[4])
+    const endpoint = segment.startNodeId === nodeId ? 0 : -1
+    assert.deepEqual(segment.geometry.coordinates.at(endpoint), [60.01, 56.01])
+    assert.equal(segment.state, 'not_snapped')
+    assert.equal(segment.osmWayId, null)
+    assert.deepEqual(segment.surfaces.map(f => f.source), ['manual'])
   }
-  const moved = recordRouteEdit(routeId, () => moveEditorNode(routeId, { nodeId, from: points[2], to: [60.01, 56.01] }))
-  checkDetached(moved)
-  assert.deepEqual(moved.segments[0].geometry.coordinates.at(-1), [60.01, 56.01])
-  for (const s of moved.segments.slice(1, 4)) assert.deepEqual(s.geometry.coordinates[0], [60.01, 56.01])
   assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', moved.history.undo)), geometry(before))
-  const offset = [0.001, 0.002]
-  const shift = () => editRouteSegment(routeId, { kind: 'shift', variantId, segmentId: head.id, expected: head.geometry.coordinates, offset })
+  const shift = () => editRouteSegment(routeId, { kind: 'shift', variantId, segmentId: head.id,
+    expected: head.geometry.coordinates, offset: [0.001, 0.002] })
   const shifted = shift()
-  checkDetached(shifted)
-  const translated = head.geometry.coordinates.map(([x,y]) => [x + offset[0], y + offset[1]])
-  assert.deepEqual(shifted.segments[0].geometry.coordinates, translated)
-  for (let i = 1; i <= 3; i++) {
-    assert.deepEqual(shifted.segments[i].geometry.coordinates, [translated.at(-1), ...before.segments[i].geometry.coordinates.slice(1)])
-  }
+  assert.deepEqual(shifted.nodes, before.nodes)
+  assert.deepEqual(shifted.segments[0].geometry.coordinates, [points[0], [points[1][0] + 0.001, points[1][1] + 0.002], points[2]])
+  assert.equal(shifted.segments[0].state, 'not_snapped')
+  assert.deepEqual(shifted.segments.slice(1), before.segments.slice(1))
   assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', shifted.history.undo)), geometry(before))
   const remove = () => recordRouteEdit(routeId, () => deleteEditorNode(routeId, { nodeId, variantId, from: points[2] }))
   updateVariant(before.variants[2].id, { status: 'archived' })
-  assert.throws(shift, /архивный/)
   assert.throws(remove, /архивный/)
   assert.deepEqual(getRouteDetails(routeId).segments, before.segments)
   updateVariant(before.variants[2].id, { status: 'draft' })

@@ -1,6 +1,7 @@
 import type {
   LineString,
   Node,
+  OsmWayPart,
   Route,
   Segment,
   SegmentState,
@@ -186,6 +187,7 @@ interface SegmentRow {
   do_not_snap: number
   state: string
   osm_way_id: string | null
+  osm_way_parts: string | null
   created_at: string
   updated_at: string
 }
@@ -201,6 +203,7 @@ function mapSegment(row: SegmentRow): Segment {
     doNotSnap: toBoolean(row.do_not_snap),
     state: row.state as SegmentState,
     osmWayId: row.osm_way_id,
+    ...(row.osm_way_parts && { osmWayParts: JSON.parse(row.osm_way_parts) }),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -215,6 +218,7 @@ export interface SegmentInput {
   doNotSnap?: boolean
   state?: SegmentState
   osmWayId?: string | null
+  osmWayParts?: OsmWayPart[]
 }
 
 export interface SegmentPatch {
@@ -225,6 +229,7 @@ export interface SegmentPatch {
   doNotSnap?: boolean
   state?: SegmentState
   osmWayId?: string | null
+  osmWayParts?: OsmWayPart[]
 }
 
 export function listSegmentsByRoute(routeId: number): Segment[] {
@@ -240,8 +245,8 @@ export function getSegment(id: number): Segment | undefined {
 export function createSegment(input: SegmentInput): Segment {
   const db = openDatabase()
   const insertSegment = db.prepare(
-    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state, osm_way_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state, osm_way_id, osm_way_parts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
   const insertRtree = db.prepare(
     'INSERT INTO segment_rtree (id, min_lng, max_lng, min_lat, max_lat) VALUES (?, ?, ?, ?, ?)'
@@ -255,7 +260,8 @@ export function createSegment(input: SegmentInput): Segment {
       input.lengthM ?? null,
       toInteger(input.doNotSnap ?? false),
       input.state ?? 'not_snapped',
-      input.osmWayId ?? null
+      input.osmWayParts?.[0]?.osmId ?? input.osmWayId ?? null,
+      input.osmWayParts?.length ? JSON.stringify(input.osmWayParts) : null
     )
     const segmentId = Number(result.lastInsertRowid)
     const bbox = bboxOf(input.geometry)
@@ -285,9 +291,10 @@ export function updateSegment(id: number, patch: SegmentPatch): Segment | undefi
     fields.push('do_not_snap = ?')
     values.push(toInteger(patch.doNotSnap))
   }
-  if (patch.osmWayId !== undefined) {
-    fields.push('osm_way_id = ?')
-    values.push(patch.osmWayId)
+  if (patch.osmWayId !== undefined || patch.osmWayParts !== undefined) {
+    fields.push('osm_way_id = ?', 'osm_way_parts = ?')
+    values.push(patch.osmWayParts?.[0]?.osmId ?? patch.osmWayId ?? null,
+      patch.osmWayParts?.length ? JSON.stringify(patch.osmWayParts) : null)
   }
   if (patch.state !== undefined) {
     fields.push('state = ?')

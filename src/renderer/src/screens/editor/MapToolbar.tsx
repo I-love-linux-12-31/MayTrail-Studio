@@ -23,7 +23,7 @@ export const TOOLS: Record<ToolId, { icon: IconName; label: string; key: string;
     key: 'M',
     hint: 'Наведите на тропу · щелчок — привязать · Esc — отмена'
   },
-  move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Перетащите узел · Ctrl+Z — отменить сдвиг' }
+  move: { icon: 'move', label: 'Сдвиг', key: 'G', hint: 'Перетащите участок или узел · Ctrl+Z — отменить сдвиг' }
 }
 
 interface MapToolbarProps {

@@ -46,12 +46,12 @@ export function drawingNetwork(ways: DrawingWay[]) {
   }
 
   // Один расчёт от последней подтверждённой точки для всех последующих движений мыши.
-  function pathsFrom(start: Hit) {
+  function pathsFrom(start: Hit, maxDistance = Infinity) {
     const visited = new Map<string, Visit>()
     const queue: Position[] = []
     const relax = (point: Position, edge: Edge, cost: number, previous?: string) => {
       const key = String(point)
-      if ((visited.get(key)?.cost ?? Infinity) <= cost) return
+      if (cost > maxDistance || (visited.get(key)?.cost ?? Infinity) <= cost) return
       visited.set(key, { cost, step: { point, edge }, previous })
       queue.push(point)
     }

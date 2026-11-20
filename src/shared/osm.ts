@@ -37,11 +37,16 @@ export interface SnapProgress {
 }
 
 export interface SnapCandidate {
+  /** Для составной тропы — последний индекс точки каждой части в points. */
+  parts?: { osmId: string; surface: Surface; endIndex: number }[]
   osmId: string
   name: string
   surface: Surface
   /** Линия OSM для выбора на карте, включая продолжение за пределами участка. */
   wayGeometry: LineString
+  /** Свободный переход от закреплённого узла до начала или конца points. */
+  startConnector?: boolean
+  endConnector?: boolean
   deviationM: number
   lengthM: number
   points: Position[]

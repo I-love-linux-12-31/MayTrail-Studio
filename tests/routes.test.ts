@@ -1,4 +1,4 @@
-import { testMagneticDrawing, testOsm } from './osmSnapping'
+import { testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
@@ -226,6 +226,11 @@ function testDeleteSharedSegment(): void {
 
 async function run(): Promise<void> {
   await withTestDatabase(testMagneticDrawing)
+  await withTestDatabase(testJoinedTrailSnap)
+  await withTestDatabase(testSnapAroundCorner)
+  await withTestDatabase(testSnapEndpoints)
+  await withTestDatabase(testSnapSharedAnchors)
+  await withTestDatabase(testSnapTrailBoundary)
   await withTestDatabase(testOsm)
   console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
   await withTestDatabase(testArchiveImport)

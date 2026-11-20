@@ -1,4 +1,5 @@
 import { SURFACES, type Segment, type Variant } from '@shared/model'
+import { fillOsmSurfaces } from './osm/segmentBindings'
 import { segmentLengthM } from './routeOverview'
 import { variantSteps } from '@shared/variantPath'
 import {
@@ -42,12 +43,18 @@ export function editSurface(segment: Segment, owners: Variant[], active: Variant
 }
 
 export function resetOsmSurface(segment: Segment, expectedIds: unknown): void {
-  const surface = segment.osmWayId && getOsmSurface(segment.osmWayId)
-  if (!surface || segment.state !== 'snapped') throw new Error('Привяжите участок к дороге из загруженного района')
+  if (!segment.osmWayId || segment.state !== 'snapped') throw new Error('Привяжите участок к дороге из загруженного района')
+  const length = segmentLengthM(segment)
+  const parts = segment.osmWayParts ?? [{ osmId: segment.osmWayId, endFraction: 1 }]
+  const ends = parts.map(part => {
+    const surface = getOsmSurface(part.osmId)
+    if (!surface) throw new Error('Нет локальных данных о покрытии одной из троп участка')
+    return { surface, toM: part.endFraction * length }
+  })
   const existing = listSurfacesBySegment(segment.id)
   if (JSON.stringify(existing.map(f => f.id)) !== JSON.stringify(expectedIds)) {
     throw new Error('Покрытие уже изменилось. Откройте маршрут заново')
   }
   for (const fragment of existing) deleteSurface(fragment.id)
-  createSurface({ segmentId: segment.id, fromM: 0, toM: segmentLengthM(segment), surface, source: 'osm' })
+  fillOsmSurfaces(segment.id, ends)
 }

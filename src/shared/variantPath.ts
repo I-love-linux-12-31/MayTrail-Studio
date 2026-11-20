@@ -50,3 +50,19 @@ export function nodeConnections(details: RouteDetails, nodeId: number) {
   const variants = details.variants.filter(v => v.segmentIds.some(id => segmentIds.has(id)))
   return { segments, segmentIds, variants }
 }
+
+/** Действующая привязка удерживает оба узла, в том числе в соседнем или скрытом варианте. */
+export function snappedNodeIds(segments: readonly Segment[], exceptSegmentId?: number): Set<number> {
+  const nodes = new Set<number>()
+  for (const segment of segments) {
+    if (segment.state !== 'snapped' || segment.id === exceptSegmentId) continue
+    nodes.add(segment.startNodeId)
+    nodes.add(segment.endNodeId)
+  }
+  return nodes
+}
+
+export function movableSegmentEnds(segment: Segment, pinned: ReadonlySet<number>): number[] | null {
+  const ends = [segment.startNodeId, segment.endNodeId].filter(id => !pinned.has(id))
+  return ends.length || segment.geometry.coordinates.length > 2 ? ends : null
+}

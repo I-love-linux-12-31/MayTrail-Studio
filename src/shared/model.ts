@@ -68,6 +68,12 @@ export interface Node {
   lng: number
 }
 
+/** Границы последовательных линий OSM как доли длины участка, от 0 до 1. */
+export interface OsmWayPart {
+  osmId: string
+  endFraction: number
+}
+
 // Участок (Segment) между двумя узлами. Геометрия — GeoJSON LineString.
 // lengthM — кэш длины в метрах (ФТ-07), пересчитывается после правки.
 export interface Segment {
@@ -80,6 +86,7 @@ export interface Segment {
   doNotSnap: boolean
   state: SegmentState
   osmWayId: string | null
+  osmWayParts?: OsmWayPart[]
   createdAt: string
   updatedAt: string
 }

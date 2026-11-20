@@ -81,7 +81,8 @@ function writeArchiveEdits(current: ArchiveTrackSnapshot, edits: ArchiveEdits): 
     if (state === 'snapped' && osmWayId && (route.doNotSnap || segment.doNotSnap) &&
         (segment.state !== state || segment.osmWayId !== osmWayId)) throw new Error('Привязка к OSM отключена')
     const lengthM = polylineLengthM(points)
-    updateSegment(segment.id, { geometry, lengthM, state, osmWayId })
+    updateSegment(segment.id, { geometry, lengthM, state, osmWayId,
+      osmWayParts: state === 'snap_outdated' && osmWayId === segment.osmWayId ? segment.osmWayParts : undefined })
     if (segment.lengthM > 0 && lengthM !== segment.lengthM) {
       const ratio = lengthM / segment.lengthM
       for (const surface of segment.surfaces) {

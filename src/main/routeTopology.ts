@@ -1,7 +1,8 @@
 import type { Node, Position, Segment, Variant } from '@shared/model'
 import { isPosition } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
-import { writeMovedGeometry, writeNodePosition } from './routeMovement'
+import { sliceBindings } from './osm/segmentBindings'
+import { writeMovedNodes } from './routeMovement'
 import { getRouteDetails } from './routeOverview'
 import {
   createNode, createSegment, createSurface, deleteSurface, getSegment,
@@ -29,10 +30,13 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
     return { variantId: v.id, ids, i, reversed: nodes[i].reverse }
   })
   const node = createNode(segment.routeId, point[1], point[0])
-  updateSegment(segment.id, { endNodeId: node.id, geometry: { type: 'LineString', coordinates: left }, lengthM: leftM })
+  const fraction = leftM / (leftM + rightM)
+  const leftParts = segment.osmWayParts && sliceBindings(segment.osmWayParts, 0, fraction)
+  const rightParts = segment.osmWayParts && sliceBindings(segment.osmWayParts, fraction, 1)
+  updateSegment(segment.id, { osmWayParts: leftParts, endNodeId: node.id, geometry: { type: 'LineString', coordinates: left }, lengthM: leftM })
   const tail = createSegment({
     routeId: segment.routeId, startNodeId: node.id, endNodeId: segment.endNodeId,
-    geometry: { type: 'LineString', coordinates: right }, lengthM: rightM, state: segment.state, osmWayId: segment.osmWayId, doNotSnap: segment.doNotSnap
+    geometry: { type: 'LineString', coordinates: right }, lengthM: rightM, state: segment.state, osmWayId: segment.osmWayId, osmWayParts: rightParts, doNotSnap: segment.doNotSnap
   })
   for (const surface of listSurfacesBySegment(segment.id)) {
     if (surface.toM <= leftM) continue
@@ -97,11 +101,5 @@ export function moveEditorNode(routeId: number, req: Record<string, unknown>): v
   }
   if (approved) updateVariant(approved.id, { status: 'draft' })
   if (same(req.from, req.to)) return
-  writeNodePosition(node.id, req.to)
-  for (const segment of segments) {
-    const points = segment.geometry.coordinates.slice()
-    if (segment.startNodeId === node.id) points[0] = req.to
-    if (segment.endNodeId === node.id) points[points.length - 1] = req.to
-    writeMovedGeometry(segment, { type: 'LineString', coordinates: points })
-  }
+  writeMovedNodes(new Map([[node.id, req.to]]), segments, 'moveNode')
 }
