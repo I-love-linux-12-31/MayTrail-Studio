@@ -1122,3 +1122,22 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
 .leaflet-tooltip-bottom.segment-map-label::before {
   border-bottom-color: var(--surface);
 }
+
+.delete-node-preview {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 14px 18px;
+}
+.delete-preview-actions { display: flex; gap: 8px; }
+.delete-preview-key { display: inline-flex; align-items: center; gap: 6px; }
+.delete-preview-key::before { content: ''; width: 24px; border-top: 3px dashed #bc3b39; }
+.delete-preview-key.after::before { border-top: 3px solid #167852; }

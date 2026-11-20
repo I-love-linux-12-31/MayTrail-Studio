@@ -32,6 +32,7 @@ import { RenameRouteDialog } from '../../components/RenameRouteDialog'
 import { ActionDialog } from '../../components/ActionDialog'
 import { SnapTargets } from './SnapTargets'
 import { OsmRoadLayer } from './OsmRoadLayer'
+import { DeleteNodePreview, type DeleteTarget } from './DeleteNodePreview'
 import { MoveNodeDialog, type NodeMove } from './MoveNodeDialog'
 import { LineDrawing, type BranchStart } from './LineDrawing'
 import { EditorSidebar } from './EditorSidebar'
@@ -60,6 +61,7 @@ type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: nu
   | { kind: 'renameRoute' }
   | { kind: 'compare'; initialIds: number[] }
   | { kind: 'surface'; segment: SegmentStats; variantId: number; whole?: Surface; approved?: VariantLayer }
+  | { kind: 'deleteNode'; target: DeleteTarget }
   | { kind: 'move'; move: NodeMove }
   | { kind: 'resnap'; ids: number[] }
   | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
@@ -306,8 +308,15 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function deleteNode(id: number): void {
     const node = details?.nodes.find(n => n.id === id)
-    if (!node || activeVariantId === null || dialog || editing.current || details?.route.isArchive) return
-    void applyEdit(() => window.maytrail.deleteRouteNode(routeId, id, [node.lng, node.lat], activeVariantId))
+    if (!details || !node || activeVariantId === null || dialog || editing.current || details.route.isArchive) return
+    const from: Position = [node.lng, node.lat]
+    const { segments, variants } = nodeConnections(details, id)
+    if (segments.length > 1 || variants.length > 1) {
+      const label = active?.nodes.find(n => n.nodeId === id)?.label ?? String(id)
+      setDialog({ kind: 'deleteNode', target: { nodeId: id, variantId: activeVariantId, from, label } })
+      return
+    }
+    void applyEdit(() => window.maytrail.deleteRouteNode(routeId, id, from, activeVariantId))
   }
 
   function replay(direction: 'undo' | 'redo'): void {
@@ -665,8 +674,18 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         onLayerUnavailable={basemap.onUnavailable}
         brightness={brightness}
         dimTiles={basemap.dimTiles}
-        onMapClick={onMapClick}
+        onMapClick={dialog?.kind === 'deleteNode' ? undefined : onMapClick}
       >
+        <FitOnce lines={routeLines} />
+        {dialog?.kind === 'deleteNode' ? (
+          <DeleteNodePreview routeId={routeId} target={dialog.target} layers={variantLayers}
+            onCancel={() => {
+              const id = dialog.target.nodeId
+              setDialog(null)
+              requestAnimationFrame(() => document.querySelector<HTMLElement>(`.node-marker[data-node-id="${id}"]`)?.focus({ preventScroll: true }))
+            }}
+            onSaved={saved => { acceptChanges(saved); setDialog(null) }} />
+        ) : <>
         {tool === 'line' && details !== null && (
           <LineDrawing magnetic={magnetic} tolerance={settings?.snapToleranceM ?? 25} onStatus={setDrawStatus}
             ends={drawingEnds}
@@ -783,7 +802,6 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             theme={basemap.theme}
           />
         )}
-        <FitOnce lines={routeLines} />
 
         <EditorSidebar focusGeometry={focusGeometry}
           details={details}
@@ -979,6 +997,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
         {/* Панель статистики занимает правый край целиком — кнопки масштаба под ней не нужны. */}
         {!statsOpen && <MapZoomControls fitLines={routeLines ?? []} />}
+        </>}
       </MapView>
 
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}

@@ -7,7 +7,7 @@ import { getRouteDetails } from '../src/main/routeOverview'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
 import { editRouteSegment } from '../src/main/segmentEditing'
 import { manageVariant } from '../src/main/routeManagement'
-import { deleteEditorNode } from '../src/main/nodeDeletion'
+import { deleteEditorNode, previewNodeDeletion } from '../src/main/nodeDeletion'
 import { moveEditorNode } from '../src/main/routeTopology'
 import { createNode, createSegment, createSurface, createVariant, setVariantSegments, updateSegment, updateVariant } from '../src/main/repository'
 
@@ -209,17 +209,26 @@ export function testDirectEdits() {
   assert.equal(shifted.segments[0].state, 'snap_outdated')
   assert.deepEqual(shifted.segments.slice(1), before.segments.slice(1))
   assert.deepEqual(geometry(replayRouteEdit(routeId, 'undo', shifted.history.undo)), geometry(before))
-  const remove = () => recordRouteEdit(routeId, () => deleteEditorNode(routeId, { nodeId, variantId, from: points[2] }))
+  const request = { nodeId, variantId, from: points[2] }
+  const preview = () => previewNodeDeletion(routeId, request)
+  const remove = (version?: string) => recordRouteEdit(routeId, () => deleteEditorNode(routeId, { ...request, version }))
   updateVariant(before.variants[2].id, { status: 'archived' })
+  assert.throws(preview, /архивный/)
   assert.throws(remove, /архивный/)
   assert.deepEqual(getRouteDetails(routeId).segments, before.segments)
   updateVariant(before.variants[2].id, { status: 'draft' })
   const preDelete = openRouteEditor(routeId)
-  const cut = remove()
+  const plan = preview()
+  assert.deepEqual(plan.before, preDelete.segments.filter(s => s.startNodeId === nodeId || s.endNodeId === nodeId).map(s => s.geometry))
+  assert.deepEqual(getRouteDetails(routeId).segments, preDelete.segments)
+  assert.throws(() => remove('stale'), /предпросмотр/)
+  assert.deepEqual(getRouteDetails(routeId).variants, preDelete.variants)
+  const cut = remove(plan.version)
   assert.equal(cut.nodes.some(n => n.id === nodeId), false)
   assert.deepEqual(cut.variants.map(v => v.id), [variantId, before.variants[1].id, before.variants[3].id])
   const main = cut.segments.find(s => s.id === cut.variants[0].segmentIds[0])!
   const side = cut.segments.find(s => s.id === cut.variants[1].segmentIds[0])!
+  assert.deepEqual(plan.after, [side.geometry, main.geometry])
   assert.deepEqual(main.geometry.coordinates, points.filter((_, i) => i !== 2))
   assert.deepEqual(side.geometry.coordinates, long.slice(1))
   assert.notEqual(side.startNodeId, main.startNodeId)

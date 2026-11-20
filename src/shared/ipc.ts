@@ -43,6 +43,7 @@ export const IpcChannel = {
   RoutesEditSegment: 'routes:edit-segment',
   RoutesManage: 'routes:manage',
   RoutesVariant: 'routes:variant',
+  RoutesPreviewDeleteNode: 'routes:preview-delete-node',
   RoutesDeleteNode: 'routes:delete-node',
   RoutesMoveNode: 'routes:move-node',
   RoutesHistory: 'routes:history',
@@ -193,6 +194,12 @@ export interface RouteDetails {
   variants: VariantDetails[]
 }
 
+export interface NodeDeletionPreview {
+  before: LineString[]
+  after: LineString[]
+  version: string
+}
+
 export interface EditorDetails extends RouteDetails {
   history: { undo: number | null; redo: number | null }
 }
@@ -328,7 +335,8 @@ export interface MayTrailApi {
   drawRouteLine(request: DrawLineRequest): Promise<EditorDetails & { drawnVariantId: number }>
   openRouteEditor(routeId: number): Promise<EditorDetails>
   manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
-  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<EditorDetails>
+  previewDeleteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<NodeDeletionPreview>
+  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number, version?: string): Promise<EditorDetails>
   moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
   manageRoute(routeId: number, action: RouteAction): Promise<void>
   editSegment(request: SegmentEditRequest): Promise<EditorDetails & { snapResult?: { segmentId: number; snappedM: number; totalM: number } }>

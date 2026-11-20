@@ -1,10 +1,11 @@
-import type { SegmentDetails } from '@shared/ipc'
+import { createHash } from 'node:crypto'
+import type { NodeDeletionPreview, SegmentDetails } from '@shared/ipc'
 import { hadSnap, isPosition, type Position } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { saveVariantParts } from './routeTopology'
 import { getRouteDetails } from './routeOverview'
 import { createNode, createSegment, createSurface, deleteNode, deleteSegment, deleteSurface,
-  polylineLengthM, updateSegment } from './repository'
+  polylineLengthM, updateSegment, type SegmentInput } from './repository'
 
 /** Сохраняем ручную разметку только на сохранившейся части исходной линии. */
 function copySurfaces(source: SegmentDetails, target: number, from: number, to: number, offset = 0, reverse = false) {
@@ -24,7 +25,14 @@ function trimAtNode(s: SegmentDetails, nodeId: number) {
   return { remaining, from, to: from + polylineLengthM(remaining), start, end }
 }
 
-export function deleteEditorNode(routeId: number, request: Record<string, unknown>): void {
+const JOINED = Symbol('joined segment')
+
+interface JoinedSegment {
+  input: SegmentInput
+  surfaces: { source: SegmentDetails; from: number; to: number; offset: number; reverse: boolean }[]
+}
+
+function planDeletion(routeId: number, request: Record<string, unknown>) {
   const details = getRouteDetails(routeId)
   const node = details.nodes.find(n => n.id === request.nodeId)
   if (details.route.isArchive || !node || !isPosition(request.from) ||
@@ -44,7 +52,7 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
   const trunk = paths[0]
   const turn = trunk?.steps.findIndex((_, i) => crosses(trunk.steps, i)) ?? -1
   const pair = turn > 0 ? trunk.chain.slice(turn - 1, turn + 1) : []
-  let joinedId: number | undefined
+  let joined: JoinedSegment | undefined
   if (trunk && pair.length === 2 && pair.every(s => s.startNodeId !== s.endNodeId)) {
     const [left, right] = pair.map(s => trimAtNode(s, node.id))
     const reverseLeft = trunk.steps[turn - 1].reverse, reverseRight = trunk.steps[turn].reverse
@@ -53,23 +61,22 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
     const coordinates = [...first, ...second]
     const lengthM = polylineLengthM(coordinates)
     if (lengthM > 0) {
-      joinedId = createSegment({ routeId, startNodeId: trunk.steps[turn - 1].start, endNodeId: trunk.steps[turn].end,
+      joined = { input: { routeId, startNodeId: trunk.steps[turn - 1].start, endNodeId: trunk.steps[turn].end,
         geometry: { type: 'LineString', coordinates }, lengthM, state: pair.some(hadSnap) ? 'snap_outdated' : 'not_snapped',
-        doNotSnap: pair.some(s => s.doNotSnap) }).id
-      copySurfaces(pair[0], joinedId, left.from, left.to, 0, reverseLeft)
-      copySurfaces(pair[1], joinedId, right.from, right.to, lengthM - (right.to - right.from), reverseRight)
+        doNotSnap: pair.some(s => s.doNotSnap) }, surfaces: [
+          { source: pair[0], from: left.from, to: left.to, offset: 0, reverse: reverseLeft },
+          { source: pair[1], from: right.from, to: right.to, offset: lengthM - (right.to - right.from), reverse: reverseRight }
+        ] }
     }
   }
 
   const remainingIds = new Set<number>()
-  const touchedNodes = new Set([node.id])
-  const newNode = ([lng, lat]: Position) => createNode(routeId, lat, lng).id
   const groups = paths.map(({ variant, chain, steps }) => {
-    const parts: number[][] = [[]]
+    const parts: (number | typeof JOINED)[][] = [[]]
     for (let i = 0; i < chain.length; i++) {
-      if (joinedId !== undefined && i + 1 < steps.length && crosses(steps, i + 1) &&
+      if (joined && i + 1 < steps.length && crosses(steps, i + 1) &&
           pair.some(s => s.id === chain[i].id) && pair.some(s => s.id === chain[i + 1].id)) {
-        parts.at(-1)!.push(joinedId)
+        parts.at(-1)!.push(JOINED)
         i++
       } else {
         if (crosses(steps, i)) parts.push([])
@@ -77,17 +84,40 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
       }
     }
     const keep = parts.filter(part => !(parts.length > 1 && trunk && trunk.variant.id !== variant.id &&
-      part.every(id => trunk.variant.segmentIds.includes(id))))
-    for (const part of keep) for (const id of part) remainingIds.add(id)
+      part.every(id => id !== JOINED && trunk.variant.segmentIds.includes(id))))
+    for (const part of keep) for (const id of part) if (id !== JOINED) remainingIds.add(id)
     return { variant, parts: keep }
   })
+  const changes = segments.map(segment => {
+    const trimmed = trimAtNode(segment, node.id)
+    const lengthM = polylineLengthM(trimmed.remaining)
+    return { segment, ...trimmed, lengthM, remove: !remainingIds.has(segment.id) || !lengthM }
+  })
+  const version = createHash('sha256').update(JSON.stringify([segments, paths.map(p => [p.variant, p.steps])])).digest('hex')
+  return { node, joined, groups, changes, version }
+}
+
+export function previewNodeDeletion(routeId: number, request: Record<string, unknown>): NodeDeletionPreview {
+  const { joined, changes, version } = planDeletion(routeId, request)
+  const after = changes.filter(c => !c.remove).map(c => ({ type: 'LineString' as const, coordinates: c.remaining }))
+  if (joined) after.push(joined.input.geometry)
+  return { before: changes.map(c => c.segment.geometry), after, version }
+}
+
+export function deleteEditorNode(routeId: number, request: Record<string, unknown>): void {
+  const { node, joined, groups, changes, version } = planDeletion(routeId, request)
+  if (request.version !== undefined && request.version !== version) throw new Error('Маршрут изменился. Откройте предпросмотр заново.')
+  const joinedId = joined && createSegment(joined.input).id
+  if (joined && joinedId !== undefined) {
+    for (const { source, from, to, offset, reverse } of joined.surfaces) copySurfaces(source, joinedId, from, to, offset, reverse)
+  }
+  const touchedNodes = new Set([node.id])
+  const newNode = ([lng, lat]: Position) => createNode(routeId, lat, lng).id
   const removed = new Set<number>()
-  for (const segment of segments) {
+  for (const { segment, remaining, start, end, from, to, lengthM, remove } of changes) {
     touchedNodes.add(segment.startNodeId)
     touchedNodes.add(segment.endNodeId)
-    const { remaining, start, end, from, to } = trimAtNode(segment, node.id)
-    const lengthM = polylineLengthM(remaining)
-    if (!remainingIds.has(segment.id) || !lengthM) {
+    if (remove) {
       deleteSegment(segment.id)
       removed.add(segment.id)
       continue
@@ -100,7 +130,7 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
     copySurfaces(segment, segment.id, from, to)
   }
   for (const { variant, parts } of groups) {
-    const lines = parts.map(part => part.filter(id => !removed.has(id))).filter(part => part.length)
+    const lines = parts.map(part => part.map(id => id === JOINED ? joinedId! : id).filter(id => !removed.has(id))).filter(part => part.length)
     saveVariantParts(variant, lines)
   }
   const used = new Set(getRouteDetails(routeId).segments.flatMap(s => [s.startNodeId, s.endNodeId]))
