@@ -35,7 +35,7 @@ import { MoveNodeDialog, type NodeMove } from './MoveNodeDialog'
 import { LineDrawing, type BranchStart } from './LineDrawing'
 import { EditorSidebar } from './EditorSidebar'
 import { ExportDialog } from './ExportDialog'
-import { BASEMAP_SHORT, LayerPanel } from './LayerPanel'
+import { BasemapSwitch, LayerPanel } from './LayerPanel'
 import { MapToolbar, TOOLS, type ToolId } from './MapToolbar'
 import { SegmentPanel } from './SegmentPanel'
 import { StatsPanel, type StatsTab } from './StatsPanel'
@@ -722,17 +722,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
               </Button>
               <IconButton icon="settings" label="Настройки" className="floating icon-btn--surface" onClick={() => workspace.openSettings()} />
             </div>
-            <div className="basemap-switch floating">
-              {(['osm', 'google_sat', 'yandex_sat'] as TileLayer[]).map(id => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`basemap-switch__item${basemap.layer === id ? ' basemap-switch__item--active' : ''}`}
-                  onClick={() => onSelectLayer(id)}
-                >
-                  {BASEMAP_SHORT[id]}
-                </button>
-              ))}
+            <BasemapSwitch layer={basemap.layer} onLayer={onSelectLayer}>
               <IconButton
                 icon="layers"
                 label="Слои и подложки"
@@ -740,7 +730,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 active={layersOpen}
                 onClick={() => setLayersOpen(open => !open)}
               />
-            </div>
+            </BasemapSwitch>
             {layersOpen && (
               <LayerPanel
                 layer={basemap.layer}

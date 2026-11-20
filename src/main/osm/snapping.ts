@@ -151,10 +151,14 @@ function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
   throw new Error('Граница совпадения вне участка')
 }
 
-export function detachFromOsmWay(segment: Segment): Segment {
-  for (const fragment of listSurfacesBySegment(segment.id)) {
+export function removeOsmSurfaces(segmentId: number): void {
+  for (const fragment of listSurfacesBySegment(segmentId)) {
     if (fragment.source === 'osm') deleteSurface(fragment.id)
   }
+}
+
+function detachFromOsmWay(segment: Segment): Segment {
+  removeOsmSurfaces(segment.id)
   return updateSegment(segment.id, { state: 'not_snapped', osmWayId: null })!
 }
 

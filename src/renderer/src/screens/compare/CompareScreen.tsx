@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary, SegmentDetails } from '@shared/ipc'
+import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary, SegmentDetails, VertexEdit } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
-import { archiveEdits, moveArchiveDraft, type ArchiveCandidate } from '@shared/archiveAlignment'
+import { archiveEdits, editArchiveVertex, moveArchiveDraft, type ArchiveCandidate } from '@shared/archiveAlignment'
 import { ArchiveMatchPanel } from './ArchiveMatchPanel'
 import { shiftedLine } from '@shared/archiveShift'
 import { variantLines } from '@shared/variantPath'
@@ -9,6 +9,9 @@ import { ActionDialog } from '../../components/ActionDialog'
 import { Icon, type IconName } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
 import { ArchiveSegmentPicker, TrackOverlay } from '../../components/MapLayers'
+import { Menu, useMenu } from '../../components/Menu'
+import { BasemapSwitch } from '../editor/LayerPanel'
+import { VertexHandles } from '../editor/VertexHandles'
 import { MapView } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, LineSwatch } from '../../components/ui'
@@ -47,6 +50,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
   const workspace = useWorkspace()
   const toasts = useToasts()
   const basemap = useBasemap()
+  const menu = useMenu()
   const [details, setDetails] = useState<RouteDetails | null>(null)
   const [archive, setArchive] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -203,6 +207,11 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     setSteps([...steps.slice(0, step + 1), next])
     setStep(step + 1)
   }
+  function editPoint(id: number, edit: VertexEdit): void {
+    if (!editing || saveLock.current) return
+    const next = editArchiveVertex(editing, id, edit)
+    if (next !== editing) pushStep(next)
+  }
   function moveSelection(delta: Position): void {
     if (editing) pushStep(moveArchiveDraft(editing, [{ segmentId: selectedId, offset: delta }]))
   }
@@ -281,7 +290,17 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             theme={basemap.theme}
           />
         )}
-        {tool === 'select' && draft && <ArchiveSegmentPicker segments={draft.visible} onPick={setSelectedId} />}
+        {tool === 'select' && draft && !saving && <>
+          <ArchiveSegmentPicker segments={draft.visible} onPick={setSelectedId}
+            onInsertMenu={(id, hit, x, y) => {
+              setSelectedId(id)
+              menu.openAt(x, y, [{ label: 'Вставить точку здесь', icon: 'circleDot',
+                onSelect: () => editPoint(id, { kind: 'insert', index: hit.index, point: hit.point }) }])
+            }} />
+          {selected && <VertexHandles points={selected.geometry.coordinates} onEdit={edit => editPoint(selected.id, edit)}
+            onMenu={(index, x, y) => menu.openAt(x, y, [{ label: 'Удалить точку', icon: 'trash', danger: true,
+              shortcut: 'Del / ⌫', onSelect: () => editPoint(selected.id, { kind: 'remove', index }) }])} />}
+        </>}
         {mode === 'snap' && tool !== 'snap' && proposal && <>
           <TrackOverlay lines={[proposal.reference]} color="var(--line-neighbor)" dashed theme={basemap.theme} />
           <TrackOverlay lines={[{ type: 'LineString', coordinates: proposal.points }]} color="var(--accent)" dashed theme={basemap.theme} />
@@ -397,7 +416,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                 </button>
               </div>
               {mode === 'manual' ? (
-                <p className="side-panel__note">{tool === 'move' ? (selected ? 'Перетащите выделенный участок на карте.' : 'Перетащите весь трек или выберите участок в списке ниже.') : 'Выберите «Ручной сдвиг», чтобы переместить трек.'}</p>
+                <p className="side-panel__note">{tool === 'move' ? (selected ? 'Перетащите выделенный участок на карте.' : 'Перетащите весь трек или выберите участок в списке ниже.') : (selected ? 'Точки выбранного участка доступны на карте.' : 'Выберите архивный участок на карте или в списке.')}</p>
               ) : <div className="range-field">
                 <div className="range-field__head">
                   <span>Допуск сопоставления</span>
@@ -422,12 +441,15 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                   segment={selected} route={editing.route} year={neighborEnabled ? neighborYear : null}
                   mapPicking={tool === 'snap' && !snapDisabledReason} tolerance={alignTolerance} saving={saving} onPreview={setProposal} onAccept={candidate => {
                     acceptMatch(candidate)
-                    if (tool === 'snap' && candidate) setTool('select')
+                    if (candidate) setTool('select')
                   }} />
               ) : <p className="side-panel__note">Выберите участок в списке ниже.</p>)}
             </div>
 
             <div className="sidebar-section">
+              {selected && tool === 'select' && <p className="side-panel__note">
+                Перетащите точку или выделите её и нажмите Delete. Чтобы добавить точку, нажмите правой кнопкой на линию.
+              </p>}
               <span className="section-label">Участки трека {trackYear ?? ''}</span>
               {track === null ? (
                 <p className="muted">{trackId === null ? 'Трек не выбран.' : 'Загрузка…'}</p>
@@ -435,7 +457,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                 <TrackSegments segments={draft?.visible ?? []} selectedId={selectedId} affected={draft?.geometries}
                   manual={mode === 'manual'} onSelect={id => {
                     setSelectedId(id)
-                    if (mode === 'manual') setTool('move')
+                    if (mode === 'manual' && id === null) setTool('move')
                   }} />
               )}
             </div>
@@ -482,10 +504,12 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
               Готово
             </Button>
           </div>
+          <BasemapSwitch layer={basemap.layer} onLayer={basemap.setLayer} />
         </div>
 
         <MapZoomControls fitLines={fitLines} />
       </MapView>
+      {menu.menu && <Menu {...menu.menu} onClose={menu.close} />}
       {leave && <ActionDialog title="Выйти без сохранения изменений?" submitLabel="Выйти без сохранения"
         onClose={() => setLeave(null)} onSubmit={async () => leave()}>
         <p>Несохранённые изменения трека будут потеряны.</p>

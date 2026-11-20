@@ -192,13 +192,17 @@ export interface EditorDetails extends RouteDetails {
   history: { undo: number | null; redo: number | null }
 }
 
+export type VertexEdit =
+  | { kind: 'insert' | 'move'; index: number; point: Position }
+  | { kind: 'remove'; index: number }
+
 export type SegmentEdit =
+  | VertexEdit
   | { kind: 'applySnap'; candidate: SnapCandidate }
   | { kind: 'resetOsmSurface'; expectedSurfaceIds: number[] }
   | { kind: 'doNotSnap'; value: boolean }
   | { kind: 'surface'; surface: Surface; range?: [number, number]; expectedSurfaceIds: number[]; confirmedVariantId?: number }
-  | { kind: 'insert' | 'move' | 'split'; index: number; point: Position }
-  | { kind: 'remove'; index: number }
+  | { kind: 'split'; index: number; point: Position }
   | { kind: 'deleteSegment' }
 
 export type SegmentEditRequest = SegmentEdit & {

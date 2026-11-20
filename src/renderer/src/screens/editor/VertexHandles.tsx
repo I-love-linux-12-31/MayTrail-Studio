@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react'
 import * as L from 'leaflet'
 import type { Position } from '@shared/model'
-import type { SegmentEdit } from '@shared/ipc'
+import type { VertexEdit } from '@shared/ipc'
 import { useMap } from '../../components/MapView'
 
 // Узлы на концах участка рисует RouteLayers. Эти маркеры меняют только форму линии.
 export function VertexHandles({ points, onEdit, onMenu }: {
   points: Position[]
-  onEdit: (edit: SegmentEdit) => void
+  onEdit: (edit: VertexEdit) => void
   onMenu: (index: number, x: number, y: number) => void
 }) {
   const { map, isCurrent } = useMap()

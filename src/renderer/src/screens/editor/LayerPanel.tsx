@@ -1,7 +1,7 @@
 import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
 import type { RouteSummary } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 // Слои и подложки (ФТ-01, макет E9): выбор подложки, архивный трек поверх,
 // скрытые варианты пунктиром, яркость подложки.
@@ -23,6 +23,21 @@ export const BASEMAP_TITLE: Record<TileLayer, string> = {
   osm: 'OpenStreetMap',
   google_sat: 'Спутник Google',
   yandex_sat: 'Спутник Яндекс'
+}
+
+export function BasemapSwitch({ layer, onLayer, children }: {
+  layer: TileLayer
+  onLayer: (layer: TileLayer) => void
+  children?: ReactNode
+}) {
+  return <div className="basemap-switch floating" role="group" aria-label="Подложка карты">
+    {BASEMAPS.map(({ id }) => (
+      <button key={id} type="button" aria-pressed={layer === id}
+        className={`basemap-switch__item${layer === id ? ' basemap-switch__item--active' : ''}`}
+        onClick={() => onLayer(id)}>{BASEMAP_SHORT[id]}</button>
+    ))}
+    {children}
+  </div>
 }
 
 interface LayerPanelProps {

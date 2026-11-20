@@ -1,8 +1,9 @@
-import type { RouteDetails } from './ipc'
-import type { LineString, Node, Segment } from './model'
+import type { RouteDetails, VertexEdit } from './ipc'
+import type { LineString, Node, Position, Segment } from './model'
 import type { SnapCandidate } from './osm'
 import { archiveShiftGeometry, type ArchiveShift } from './archiveShift'
 import { polylineLengthM } from './distance'
+import { applyVertexEdit } from './vertexEditing'
 
 export interface ArchiveSearch {
   routeId: number
@@ -35,6 +36,21 @@ export function moveArchiveDraft(details: RouteDetails, shifts: ArchiveShift[]):
     return geometry ? { ...s, geometry, lengthM: polylineLengthM(geometry.coordinates),
       state: s.state === 'snapped' ? 'snap_outdated' : s.state } : s
   }) }
+}
+
+export function editArchiveVertex(details: RouteDetails, segmentId: number, edit: VertexEdit): RouteDetails {
+  const segment = details.segments.find(s => s.id === segmentId)
+  if (!segment) return details
+  // В архивном черновике попадание в уже существующую вершину не создаёт шаг отмены.
+  if (edit.kind !== 'remove') {
+    const points = segment.geometry.coordinates
+    const coincides = (p?: Position) => p?.[0] === edit.point[0] && p[1] === edit.point[1]
+    if (coincides(points[edit.index]) || coincides(points[edit.index - 1]) ||
+        (edit.kind === 'move' && coincides(points[edit.index + 1]))) return details
+  }
+  const change = applyVertexEdit(segment, edit)
+  if ('error' in change) return details
+  return { ...details, segments: details.segments.map(s => s.id === segmentId ? { ...s, ...change } : s) }
 }
 
 /** Снимки черновика сохраняют порядок объектов и разделяют неизменённые линии. */

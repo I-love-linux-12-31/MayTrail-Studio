@@ -1,12 +1,13 @@
 import { isPosition } from '@shared/model'
+import { applyVertexEdit, isSegmentEdgeIndex } from '@shared/vertexEditing'
 import { openDatabase } from './database'
 import {
   deleteSegment, deleteVariant, getRoute, getSegment, listVariantSegments, listVariantsByRoute,
-  polylineLengthM, updateSegment
+  updateSegment
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
-import { applySnap, detachFromOsmWay } from './osm/snapping'
+import { applySnap, removeOsmSurfaces } from './osm/snapping'
 import { editSurface, resetOsmSurface } from './surfaceEditing'
 import { splitSegment } from './routeTopology'
 
@@ -15,7 +16,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     const route = getRoute(routeId)
     const segment = typeof request.segmentId === 'number' ? getSegment(request.segmentId) : undefined
     if (!route || route.isArchive || !segment || segment.routeId !== routeId) throw new Error('Участок недоступен для правки')
-    const points = segment.geometry.coordinates.slice()
+    const points = segment.geometry.coordinates
     if (JSON.stringify(points) !== JSON.stringify(request.expected)) throw new Error('Геометрия уже изменилась. Откройте маршрут заново')
     const owners = listVariantsByRoute(routeId).filter(v => listVariantSegments(v.id).some(link => link.segmentId === segment.id))
     const active = owners.find(v => v.id === request.variantId)
@@ -51,32 +52,15 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       updateSegment(segment.id, { doNotSnap: request.value })
       return
     }
-    const index = request.index
-    if (typeof index !== 'number' || !Number.isInteger(index) || index <= 0 || index >= points.length) {
-      throw new Error('Выберите промежуточную точку или ребро линии')
-    }
-    if (request.kind === 'split' && isPosition(request.point)) {
-      splitSegment(segment, owners, index, request.point)
+    if (request.kind === 'split') {
+      if (!isSegmentEdgeIndex(request.index, points.length)) throw new Error('Выберите промежуточную точку или ребро линии')
+      if (!isPosition(request.point)) throw new Error('Некорректная правка точки')
+      splitSegment(segment, owners, request.index, request.point)
       return
     }
-    if (request.kind === 'insert' && isPosition(request.point)) {
-      points.splice(index, 0, request.point)
-    } else {
-      if (index === points.length - 1) throw new Error('Конец участка является узлом')
-      if (request.kind === 'remove') points.splice(index, 1)
-      else if (request.kind === 'move' && isPosition(request.point)) points[index] = request.point
-      else throw new Error('Некорректная правка точки')
-    }
-    const lengthM = polylineLengthM(points)
-    if (!lengthM) throw new Error('Длина участка должна быть больше нуля')
-    let state = segment.state
-    if (request.kind === 'remove' && (state === 'snapped' || state === 'snap_outdated' || segment.osmWayId != null)) {
-      state = detachFromOsmWay(segment).state
-    } else if (state === 'snapped') {
-      state = 'snap_outdated'
-    }
-    updateSegment(segment.id, {
-      geometry: { type: 'LineString', coordinates: points }, lengthM, state
-    })
+    const change = applyVertexEdit(segment, request)
+    if ('error' in change) throw new Error(change.error)
+    if (change.osmWayId === null) removeOsmSurfaces(segment.id)
+    updateSegment(segment.id, change)
   })
 }

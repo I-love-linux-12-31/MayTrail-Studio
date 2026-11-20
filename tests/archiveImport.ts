@@ -15,6 +15,7 @@ import { listRoutes } from '../src/main/repository'
 import { getRouteDetails } from '../src/main/routeOverview'
 import { editRouteSegment } from '../src/main/segmentEditing'
 import { exportVariants } from '../src/main/variantExport'
+import { archiveEdits, editArchiveVertex } from '../src/shared/archiveAlignment'
 import { variantLines } from '../src/shared/variantPath'
 
 export async function testArchiveImport() {
@@ -81,6 +82,15 @@ export async function testArchiveImport() {
     const copy = readArchiveTrack(workId)
     const [detached, head, tail] = copy.details.segments
     assert.equal(head.endNodeId, tail.startNodeId)
+    const withPoint = editArchiveVertex(copy.details, head.id, { kind: 'insert', index: 1, point: [60.103, 57.101] })
+    assert.deepEqual(withPoint.segments[1].geometry.coordinates, [head.geometry.coordinates[0], [60.103, 57.101], head.geometry.coordinates[1]])
+    assert.equal(withPoint.nodes, copy.details.nodes)
+    assert.equal(withPoint.segments[2], tail)
+    assert.deepEqual(archiveEdits(withPoint, copy.details).segments.map(s => s.id), [head.id])
+    assert.equal(editArchiveVertex(withPoint, head.id, { kind: 'remove', index: 2 }), withPoint)
+    assert.equal(editArchiveVertex(withPoint, head.id, { kind: 'move', index: 0, point: [60, 57] }), withPoint)
+    const restored = editArchiveVertex(withPoint, head.id, { kind: 'remove', index: 1 })
+    assert.deepEqual(restored.segments[1].geometry, head.geometry)
     const delta = { segmentId: head.id, offset: [0.01, 0.02] }
     assert.throws(() => shiftArchiveTrack(workId, copy.version, [{ ...delta, segmentId: archive.segments[0].id }]), /отсутствует/)
     const moved = shiftArchiveTrack(workId, copy.version, [delta]).details
