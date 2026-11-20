@@ -89,10 +89,13 @@ export function testExtendFinish() {
   assert.equal(after.segments.at(-1)?.startNodeId, branch.nodeId)
   assert.throws(() => drawRouteLine(request), /Финиш варианта изменился/)
   assert.deepEqual(replayRouteEdit(routeId, 'undo', after.history.undo).variants, before.variants)
-  for (const status of ['approved', 'archived'] as const) {
-    updateVariant(variant.id, { status })
-    assert.throws(() => drawRouteLine(request), /черновик/)
-  }
+  updateVariant(variant.id, { status: 'approved' })
+  assert.throws(() => drawRouteLine(request), /подтвердите/)
+  const extended = recordRouteEdit(routeId, () => drawRouteLine({ ...request, confirmedVariantId: variant.id }))
+  assert.equal(extended.variants[0].status, 'draft')
+  replayRouteEdit(routeId, 'undo', extended.history.undo)
+  updateVariant(variant.id, { status: 'archived' })
+  assert.throws(() => drawRouteLine({ ...request, confirmedVariantId: variant.id }), /архивный/)
 }
 
 export function testSplitSharedReversed() {

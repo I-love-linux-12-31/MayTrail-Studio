@@ -106,6 +106,8 @@ export function testSnapTrailBoundary() {
     assert.equal(saved.snapResult?.snappedM, bound[0].lengthM)
     const totalM = saved.segments.reduce((sum, s) => sum + s.lengthM!, 0)
     assert.ok(Math.abs(saved.snapResult!.totalM - totalM) < 0.01)
+    assert.ok(Math.abs(candidate.lengthM - totalM) < 0.01)
+    assert.deepEqual(candidate.adjacentLines, saved.segments.filter(s => s.state !== 'snapped').map(s => s.geometry))
     assert.equal(saved.segments.length, points.length === 5 ? 3 : 2)
     assert.deepEqual(bound[0].geometry.coordinates, points[0] === forest ? [exit, turn, start] : [start, turn, exit])
     assert.ok(saved.nodes.some(n => n.lng === exit[0] && n.lat === exit[1]))
@@ -141,6 +143,16 @@ export function testSnapEndpoints() {
   const undo = replayRouteEdit(routeId, 'undo', saved.history.undo!)
   assert.deepEqual(undo.nodes, before.nodes)
   assert.deepEqual(undo.segments, before.segments)
+
+  assert.deepEqual(findSnap(segment.id)[0].adjacentLines, [saved.segments[1].geometry])
+  const excluded = editRouteSegment(routeId, { kind: 'doNotSnap', value: true, segmentId: branch.id,
+    variantId: fork.variants[1].id, expected: branch.geometry.coordinates })
+  const protectedChoice = findSnap(segment.id)[0]
+  const bound = edit(legacy)
+  assert.deepEqual(bound.segments.find(s => s.id === branch.id), excluded.segments.find(s => s.id === branch.id))
+  assert.deepEqual(protectedChoice.adjacentLines, bound.segments.filter(s => s.id !== branch.id && s.state !== 'snapped').map(s => s.geometry))
+  replayRouteEdit(routeId, 'undo', bound.history.undo)
+  replayRouteEdit(routeId, 'undo', excluded.history.undo)
 
   // Соседняя утверждённая ветвь закрепляет общий узел.
   // Утверждаем отдельную ветвь без общего префикса.

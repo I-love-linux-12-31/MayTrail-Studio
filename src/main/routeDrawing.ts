@@ -150,7 +150,7 @@ export function writeDrawnLine(request: unknown) {
     if (request.endNodeId !== undefined && (!endNode || endNode.lng !== endPoint[0] || endNode.lat !== endPoint[1])) {
       throw new Error('Конечный узел изменился. Выберите его заново')
     }
-    const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0])
+    const branch = request.branch === undefined ? null : branchPrefix(routeId, request.branch, points[0], request.confirmedVariantId)
     const target = branch && endNode && request.endVariantId !== undefined
       ? continuation(routeId, branch, endNode.id, request.endVariantId) : undefined
     let start = branch?.node ?? createNode(routeId, lat, lng)

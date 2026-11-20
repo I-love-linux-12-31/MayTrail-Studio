@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { SnapCandidate } from '@shared/osm'
+import { snapCandidateMetrics, type SnapCandidate } from '@shared/osm'
 import { useSnapSearch } from './useSnapSearch'
-import { nodeConnections } from '@shared/variantPath'
+import { archiveShiftGeometry } from '@shared/archiveShift'
+import { nodeConnections, snappedNodeIds } from '@shared/variantPath'
 import type { LineString as LineGeometry, Position, TileLayer } from '@shared/model'
 import type { EditorDetails, RouteSummary, SegmentEdit } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
@@ -61,10 +62,17 @@ type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: nu
   | { kind: 'renameRoute' }
   | { kind: 'compare'; initialIds: number[] }
   | { kind: 'surface'; segment: SegmentStats; variantId: number; whole?: Surface; approved?: VariantLayer }
+  | { kind: 'confirmEdit'; title: string; letter: string; save: () => Promise<EditorDetails> }
   | { kind: 'deleteNode'; target: DeleteTarget }
   | { kind: 'move'; move: NodeMove }
   | { kind: 'resnap'; ids: number[] }
   | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
+
+const EDIT_TITLE: Record<SegmentEdit['kind'], string> = {
+  insert: 'Вставить точку', move: 'Переместить точку', remove: 'Удалить точку', shift: 'Сдвинуть участок',
+  split: 'Разделить участок', applySnap: 'Привязать участок', deleteSegment: 'Удалить участок',
+  resetOsmSurface: 'Восстановить покрытие OSM', doNotSnap: 'Изменить режим привязки', surface: 'Изменить покрытие'
+}
 
 const snapLine = (candidate: SnapCandidate) => candidate.wayGeometry
 
@@ -193,7 +201,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         const node = nodes.get(step.nodeId)!
         return { nodeId: node.id, variantId: layer.stats.variant.id, index: step.prefixLength,
           point: [node.lng, node.lat] as Position, terminal: index === 0 || index === path.length - 1,
-          label: layer.stats.letter, locked: layer.stats.variant.status !== 'draft' }
+          label: layer.stats.letter, locked: layer.stats.variant.status === 'archived',
+          approved: layer.stats.variant.status === 'approved' ? { id: layer.stats.variant.id, letter: layer.stats.letter } : undefined }
       })
     }).sort((a, b) => Number(b.terminal) - Number(a.terminal))
   }, [details, activeLayer, variantLayers])
@@ -205,6 +214,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   const preview = tool !== 'snap' && rightPanel?.kind === 'segment' && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && snap.selected !== null
     ? snap.choices[snap.selected] : null
+
+  const approvedLayer = variantLayers.find(layer => layer.stats.variant.status === 'approved')
+  const snapApproval = selectedSegmentId !== null && approvedLayer?.stats.variant.segmentIds.includes(selectedSegmentId) ? approvedLayer.stats : undefined
+  const snapWarning = snapApproval && `При привязке вариант ${snapApproval.letter} перейдёт в черновик.`
 
   function acceptChanges(saved: EditorDetails): void {
     clearSnap()
@@ -231,7 +244,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function writable(segmentId: number): boolean {
     return !!details && !details.route.isArchive &&
-      !details.variants.some(v => v.segmentIds.includes(segmentId) && v.status !== 'draft')
+      !details.variants.some(v => v.segmentIds.includes(segmentId) && v.status === 'archived')
   }
 
   const snapDisabledReason = !selectedSegment || rightPanel?.kind !== 'segment'
@@ -268,10 +281,17 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function edit(segmentId: number, variantId: number | null, action: SegmentEdit): void {
     const segment = details?.segments.find(item => item.id === segmentId)
-    if (!segment) return
-    void applyEdit(async () => {
+    if (!segment || !details || dialog || editing.current) return
+    const approved = approvedLayer?.stats.variant
+    let affected = approved?.segmentIds.includes(segmentId)
+    if (action.kind === 'deleteSegment') affected = !!approved && approved.id === variantId
+    if (approved && action.kind === 'shift') {
+      const { geometries } = archiveShiftGeometry(details, [{ segmentId, offset: action.offset }], snappedNodeIds(details.segments))
+      affected = approved.segmentIds.some(id => geometries.has(id))
+    }
+    const save = async () => {
       const saved = await window.maytrail.editSegment({
-        ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates
+        ...action, routeId, segmentId, variantId, expected: segment.geometry.coordinates, confirmedVariantId: affected ? approved?.id : undefined
       })
       if (action.kind === 'deleteSegment') {
         setSelectedSegmentId(null)
@@ -298,7 +318,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         }
       }
       return saved
-    })
+    }
+    if (affected && approvedLayer && action.kind !== 'applySnap') {
+      setDialog({ kind: 'confirmEdit', title: EDIT_TITLE[action.kind], letter: approvedLayer.stats.letter, save })
+    } else void applyEdit(save)
   }
 
   function applySnapCandidate(candidate: SnapCandidate): void {
@@ -311,9 +334,12 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     if (!details || !node || activeVariantId === null || dialog || editing.current || details.route.isArchive) return
     const from: Position = [node.lng, node.lat]
     const { segments, variants } = nodeConnections(details, id)
-    if (segments.length > 1 || variants.length > 1) {
+    if (variants.some(v => v.status === 'archived')) return
+    const approved = approvedLayer && variants.some(v => v.id === approvedLayer.stats.variant.id)
+      ? { id: approvedLayer.stats.variant.id, letter: approvedLayer.stats.letter } : undefined
+    if (approved || segments.length > 1 || variants.length > 1) {
       const label = active?.nodes.find(n => n.nodeId === id)?.label ?? String(id)
-      setDialog({ kind: 'deleteNode', target: { nodeId: id, variantId: activeVariantId, from, label } })
+      setDialog({ kind: 'deleteNode', target: { nodeId: id, variantId: activeVariantId, from, label, approved } })
       return
     }
     void applyEdit(() => window.maytrail.deleteRouteNode(routeId, id, from, activeVariantId))
@@ -464,15 +490,13 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   function branchOnSegment(segmentId: number, variantId: number | null, edgeIndex: number, point: Position): void {
     const segment = details?.segments.find(s => s.id === segmentId)
     if (!segment || variantId === null || !writable(segmentId)) {
-      toasts.show({ text: 'Выберите участок чернового варианта' })
+      toasts.show({ text: 'Выберите доступный для правки участок' })
       return
     }
-    startBranch({ segmentId, variantId, edgeIndex, point, expected: segment.geometry.coordinates, label: 'Развилка' })
+    startBranch({ segmentId, variantId, edgeIndex, point, expected: segment.geometry.coordinates, label: 'Развилка',
+      approved: approvedLayer?.stats.variant.segmentIds.includes(segmentId) ? { id: approvedLayer.stats.variant.id, letter: approvedLayer.stats.letter } : undefined })
   }
 
-  function canEditSurface(segmentId: number): boolean {
-    return !!details && !details.route.isArchive && !details.variants.some(v => v.status === 'archived' && v.segmentIds.includes(segmentId))
-  }
 
   function saveSurface(segment: SegmentStats, variantId: number, surface: Surface, range?: [number, number], confirmedVariantId?: number) {
     return window.maytrail.editSegment({ kind: 'surface', routeId, segmentId: segment.segment.id, variantId,
@@ -488,7 +512,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
   function canDeleteSegment(variantId: number | null): boolean {
     return !!details && !details.route.isArchive &&
-      (variantId === null || details.variants.find(v => v.id === variantId)?.status === 'draft')
+      (variantId === null || details.variants.some(v => v.id === variantId && v.status !== 'archived'))
   }
 
   function selectWholeVariant(variantId: number): void {
@@ -532,11 +556,11 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 ? `${SURFACE_TITLE[surface]} · ${segment.surfaceSource}`
                 : SURFACE_TITLE[surface],
             checked: surface === segment?.mainSurface && !segment.mixedSurface,
-            disabled: !segment || !canEditSurface(segmentId),
+            disabled: !segment || !writable(segmentId),
             onSelect: () => { if (segment && variantId !== null) changeSurface(segment, variantId, surface) }
           })),
           { kind: 'separator' },
-          { label: 'Задать для части участка…', icon: 'sliders', disabled: !segment || !canEditSurface(segmentId), onSelect: () => { if (segment && variantId !== null) changeSurface(segment, variantId) } },
+          { label: 'Задать для части участка…', icon: 'sliders', disabled: !segment || !writable(segmentId), onSelect: () => { if (segment && variantId !== null) changeSurface(segment, variantId) } },
           { label: 'Сбросить к данным OSM', icon: 'refresh',
             disabled: !writable(segmentId) || segment?.segment.state !== 'snapped' || !segment.segment.osmWayId,
             onSelect: () => { if (segment) edit(segmentId, variantId, { kind: 'resetOsmSurface', expectedSurfaceIds: segment.segment.surfaces.map(f => f.id) }) } }
@@ -732,7 +756,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 { label: 'Переместить узел', icon: 'move', disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status === 'archived'),
                   onSelect: () => chooseTool('move', false, start) },
                 { label: 'Удалить узел', icon: 'trash', shortcut: 'Del / ⌫', danger: true,
-                  disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status !== 'draft'),
+                  disabled: nodeConnections(details, start.nodeId).variants.some(v => v.status === 'archived'),
                   onSelect: () => deleteNode(start.nodeId) }
               ])
             }}
@@ -790,9 +814,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         {showRoads && <OsmRoadLayer satellite={satellite} />}
         {tool === 'snap' && !snapDisabledReason && selectedSegment && snap?.phase === 'ready' && snap.segmentId === selectedSegmentId && (
-          <SnapTargets geometryOf={snapLine} choices={snap.choices} onApply={applySnapCandidate} />
+          <SnapTargets keyboard labelOf={snapCandidateMetrics} geometryOf={snapLine} choices={snap.choices} onApply={applySnapCandidate} />
         )}
-        {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }]} dashed color="#db6718" theme={basemap.theme} />}
+        {preview && <TrackOverlay lines={[{ type: 'LineString', coordinates: preview.points }, ...(preview.adjacentLines ?? [])]} dashed color="#db6718" theme={basemap.theme} />}
         {archiveTrack !== null && (
           <TrackOverlay
             lines={archiveTrack.lines}
@@ -905,6 +929,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             {tool !== 'snap' && !layersOpen && rightPanel?.kind === 'segment' && selectedSegment !== null && active !== null && (
               <SegmentPanel
                 segment={selectedSegment}
+                approvalWarning={snapWarning}
                 canEditGeometry={writable(selectedSegment.segment.id) && !editPending}
                 routeDoNotSnap={details!.route.doNotSnap}
                 choices={snap?.phase === 'ready' && snap.segmentId === selectedSegment.segment.id ? snap.choices : null}
@@ -916,7 +941,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 onCancel={clearSnap}
                 onApply={() => { if (preview) applySnapCandidate(preview) }}
                 onSkip={value => edit(selectedSegment.segment.id, active.variant.id, { kind: 'doNotSnap', value })}
-                canEditSurface={canEditSurface(selectedSegment.segment.id)}
+                canEditSurface={writable(selectedSegment.segment.id)}
                 onSurface={surface => changeSurface(selectedSegment, active.variant.id, surface)}
                 variantLetter={active.letter}
                 snapToleranceM={settings?.snapToleranceM ?? 25}
@@ -962,7 +987,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                     : snap?.phase === 'loading' && snap.progress?.retrying ? 'Повторяем загрузку троп…'
                     : snap?.phase === 'loading' && snap.progress ? `Загрузка троп · ${snap.progress.completed} из ${snap.progress.total}`
                     : snap?.phase !== 'ready' ? 'Ищем подходящие тропы…'
-                    : snap.choices.length ? TOOLS.snap.hint
+                    : snap.choices.length ? `${TOOLS.snap.hint} · 1–3 — выбрать, Enter — привязать. ${snapWarning ?? ''}`
                     : `В пределах ${settings?.snapToleranceM ?? 25} м подходящих троп нет`}
                 </span>
               ) : explicitMove ? <span className="muted">Перетащите «{explicitMove.label}» · Esc — отмена</span>
@@ -1018,6 +1043,10 @@ export function EditorScreen({ routeId }: { routeId: number }) {
           })}
         </Modal>
       )}
+      {dialog?.kind === 'confirmEdit' && <ActionDialog title={dialog.title + '?'} submitLabel={dialog.title}
+        onClose={() => setDialog(null)} onSubmit={async () => acceptChanges(await dialog.save())}>
+        <p>После правки вариант {dialog.letter} перейдёт из утверждённого в черновик.</p>
+      </ActionDialog>}
       {dialog?.kind === 'move' && details && <MoveNodeDialog move={dialog.move} details={details}
         onSaved={saved => { acceptChanges(saved); afterNodeMove(saved, dialog.move.nodeId) }} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'renameRoute' && details && <RenameRouteDialog route={details.route}

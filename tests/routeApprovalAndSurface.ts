@@ -27,6 +27,14 @@ export function testRouteApprovalAndSurface() {
   const undo = replayRouteEdit(routeId, 'undo', replaced.history.undo)
   assert.deepEqual(undo.variants.map(v => v.status), ['approved', 'draft'])
   replayRouteEdit(routeId, 'redo', undo.history.redo)
+  const insert = { kind: 'insert', index: 1, point: [60.05, 57.001], variantId: a.id, segmentId: shared.id, expected: shared.geometry.coordinates }
+  assert.throws(() => editRouteSegment(routeId, insert), /подтвердите/)
+  assert.throws(() => editRouteSegment(routeId, { ...insert, confirmedVariantId: a.id }), /подтвердите/)
+  const changedFromDraft = editRouteSegment(routeId, { ...insert, confirmedVariantId: b.id })
+  assert.equal(changedFromDraft.variants[1].status, 'draft')
+  const approvedAgain = replayRouteEdit(routeId, 'undo', changedFromDraft.history.undo)
+  assert.deepEqual(approvedAgain.segments, replaced.segments)
+  assert.deepEqual(approvedAgain.variants, replaced.variants)
   const request = { kind: 'surface', segmentId: shared.id, variantId: b.id, expected: shared.geometry.coordinates,
     expectedSurfaceIds: [osm.id], surface: 'trail', range: [20, 120] }
   assert.throws(() => editRouteSegment(routeId, request), /утверждённого/)

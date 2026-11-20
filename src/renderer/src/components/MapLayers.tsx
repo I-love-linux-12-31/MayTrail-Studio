@@ -134,7 +134,7 @@ export function RouteLayers({
     const segmentsById = new Map(details.segments.map(segment => [segment.id, segment]))
 
     const pinned = snappedNodeIds(details.segments)
-    const locked = new Set(details.variants.filter(v => v.status !== 'draft').flatMap(v => v.segmentIds))
+    const locked = new Set(details.variants.filter(v => v.status === 'archived').flatMap(v => v.segmentIds))
     const lockedEnds = new Set(details.segments.filter(s => locked.has(s.id)).flatMap(s => [s.startNodeId, s.endNodeId]))
     const adjacent = new Map<number, RouteDetails['segments']>()
     for (const s of details.segments) {
@@ -164,7 +164,7 @@ export function RouteLayers({
         marked.add(segment.id)
       }
       const latlngs = segment.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
-      const dash = segment.state === 'not_matched' ? '2 7' : options.dashArray
+      const dash = options.dashArray ?? (segment.state === 'not_snapped' ? '9 5' : segment.state === 'not_matched' ? '2 7' : undefined)
       L.polyline(latlngs, { color, weight: options.weight, opacity: options.opacity, dashArray: dash, interactive: false }).addTo(group)
       // Невидимая широкая линия — чтобы по участку было легко попасть мышью.
       if (!interactive) return

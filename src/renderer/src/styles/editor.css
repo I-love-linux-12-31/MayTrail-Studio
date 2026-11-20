@@ -358,6 +358,18 @@
   gap: 10px;
 }
 
+.binding-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.binding-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.binding-legend span::before { content: ''; width: 22px; border-top: 2px solid currentColor; }
+.binding-legend span:last-child::before { border-top-style: dashed; }
+
 .layer-option {
   display: flex;
   align-items: flex-start;

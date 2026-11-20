@@ -37,6 +37,8 @@ export interface SnapProgress {
 }
 
 export interface SnapCandidate {
+  /** Остальные линии после привязки: свободные концы, подходы и смежные участки. */
+  adjacentLines?: LineString[]
   /** Для составной тропы — последний индекс точки каждой части в points. */
   parts?: { osmId: string; surface: Surface; endIndex: number }[]
   osmId: string
@@ -54,6 +56,10 @@ export interface SnapCandidate {
   fromM: number
   toM: number
   partial: boolean
+}
+
+export function snapCandidateMetrics(candidate: Pick<SnapCandidate, 'name' | 'partial' | 'deviationM' | 'lengthM'>): string {
+  return `${snapCandidateLabel(candidate)} · отклонение ${Math.round(candidate.deviationM)} м · длина ${Math.round(candidate.lengthM)} м`
 }
 
 export function snapCandidateLabel(candidate: { name: string; partial: boolean }): string {

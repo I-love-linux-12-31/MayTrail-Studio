@@ -148,6 +148,9 @@ export function LayerPanel(props: LayerPanelProps) {
       </div>
 
       <div className="layer-panel__divider" />
+      <div className="binding-legend" aria-label="Обозначения участков">
+        <span>Привязан к тропе</span><span>Без привязки</span>
+      </div>
       <div className="layer-panel__brightness">
         <span>Яркость подложки</span>
         <span className="mono muted">{Math.round(props.brightness * 100)} %</span>

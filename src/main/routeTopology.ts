@@ -1,3 +1,4 @@
+import { confirmVariantEdit } from './variantEdit'
 import type { Node, Position, Segment, Variant, VariantSegment } from '@shared/model'
 import { isPosition } from '@shared/model'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
@@ -6,7 +7,7 @@ import { writeMovedNodes } from './routeMovement'
 import { getRouteDetails } from './routeOverview'
 import {
   createNode, createSegment, createSurface, createVariant, deleteVariant, deleteSurface, getSegment,
-  listSurfacesBySegment, listVariantSegments, polylineLengthM, setVariantSegments, updateSegment, updateVariant
+  listSurfacesBySegment, listVariantSegments, polylineLengthM, setVariantSegments, updateSegment
 } from './repository'
 
 function same(a: Position, b: Position): boolean {
@@ -79,14 +80,14 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
 }
 
 /** Ответвление наследует ссылки на участки исходного варианта вплоть до выбранного узла. */
-export function branchPrefix(routeId: number, anchor: unknown, start: Position): { variantId: number; node: Node; prefix: number[]; extendVariantId?: number; prepend?: boolean } {
+export function branchPrefix(routeId: number, anchor: unknown, start: Position, confirmedId?: unknown): { variantId: number; node: Node; prefix: number[]; extendVariantId?: number; prepend?: boolean } {
   const details = getRouteDetails(routeId)
   if (!anchor || typeof anchor !== 'object') throw new Error('Не выбран узел ответвления')
   const { variantId, nodeId, index } = anchor as Record<string, unknown>
   const variant = details.variants.find(v => v.id === variantId)
   if (!variant) throw new Error('Не найден исходный вариант')
   const extend = 'extend' in anchor && anchor.extend === true
-  if (extend && (variant.status !== 'draft' || 'segmentId' in anchor)) throw new Error('Продолжить можно только черновик с одного из его концов')
+  if (extend && 'segmentId' in anchor) throw new Error('Продолжить вариант можно только со старта или финиша')
   if ('segmentId' in anchor) {
     const { segmentId, edgeIndex, expected } = anchor as Record<string, unknown>
     const segment = details.segments.find(s => s.id === segmentId)
@@ -98,7 +99,7 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position):
       throw new Error('Выберите точку внутри участка')
     }
     const owners = details.variants.filter(v => v.segmentIds.includes(segment.id))
-    if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
+    confirmVariantEdit(owners, confirmedId)
     const { node } = splitSegment(segment, owners, edgeIndex, start)
     const prefix = listVariantSegments(variant.id).slice(0, position + 1).map(link => link.segmentId)
     return { variantId: variant.id, node, prefix }
@@ -109,6 +110,7 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position):
   const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!))
   if ((ids[index]?.start !== node.id && ids[index - 1]?.end !== node.id) || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
   if (extend) {
+    confirmVariantEdit([variant], confirmedId)
     if (index === 0 && ids[0]?.start === node.id) return { variantId: variant.id, node, prefix: variant.segmentIds, extendVariantId: variant.id, prepend: true }
     if (index !== ids.length || ids.at(-1)?.end !== node.id) throw new Error('Финиш варианта изменился')
     return { variantId: variant.id, node, prefix: variant.segmentIds, extendVariantId: variant.id }
@@ -122,12 +124,7 @@ export function moveEditorNode(routeId: number, req: Record<string, unknown>): v
   if (!node || details.route.isArchive || !isPosition(req.from) || !isPosition(req.to)) throw new Error('Узел недоступен')
   if (!same(req.from, [node.lng, node.lat])) throw new Error('Положение узла изменилось')
   const { segments, variants } = nodeConnections(details, node.id)
-  if (variants.some(v => v.status === 'archived')) throw new Error('Узел входит в архивный вариант')
-  const approved = variants.find(v => v.status === 'approved')
-  if (req.confirmedVariantId !== approved?.id) {
-    throw new Error('Проверьте утверждённый вариант и подтвердите сдвиг узла')
-  }
-  if (approved) updateVariant(approved.id, { status: 'draft' })
+  confirmVariantEdit(variants, req.confirmedVariantId)
   if (same(req.from, req.to)) return
   writeMovedNodes(new Map([[node.id, req.to]]), segments, 'moveNode')
 }

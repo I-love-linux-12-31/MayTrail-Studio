@@ -1,14 +1,15 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as L from 'leaflet'
 import { drawingNetwork, type DrawingStep, type DrawingWay, type WayEdge } from '@shared/magneticLine'
 import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
 import type { Position } from '@shared/model'
-import type { BranchAnchor, EditorDetails } from '@shared/ipc'
+import type { BranchAnchor, DrawLineRequest, EditorDetails } from '@shared/ipc'
+import { ActionDialog } from '../../components/ActionDialog'
 import { useMap } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
 import { describeError, formatDuration, formatKm } from '../../lib/format'
 
-export type BranchStart = BranchAnchor & { point: Position; label: string; locked?: boolean }
+export type BranchStart = BranchAnchor & { point: Position; label: string; locked?: boolean; approved?: { id: number; letter: string } }
 
 interface LineDrawingProps {
   magnetic: boolean
@@ -34,6 +35,7 @@ export function LineDrawing(props: LineDrawingProps) {
   const marksRef = useRef(pointsRef.current.slice())
   const endAnchor = useRef<LineDrawingProps['ends'][number]>()
   const startRef = useRef(props.initialStart)
+  const [confirmation, setConfirmation] = useState<{ letter: string; request: DrawLineRequest } | null>(null)
   const saving = useRef(false)
   const { magnetic, tolerance, onStatus, onAnchor, starts, ends, routeId, existingVariantCount, speed, onSaving, onSaved } = props
 
@@ -226,12 +228,18 @@ export function LineDrawing(props: LineDrawingProps) {
       }
       saving.current = true
       onSaving(true)
+      const start = startRef.current
+      const request: DrawLineRequest = {
+        routeId, existingVariantCount, endNodeId: endAnchor.current?.nodeId, endVariantId: endAnchor.current?.variantId, branch: start ?? undefined,
+        edges: edgesRef.current.some(Boolean) ? edgesRef.current : undefined,
+        points: points.map(({ lng, lat }) => [lng, lat])
+      }
+      if (start?.approved) {
+        setConfirmation({ letter: start.approved.letter, request: { ...request, confirmedVariantId: start.approved.id } })
+        return
+      }
       try {
-        const details = await window.maytrail.drawRouteLine({
-          routeId, existingVariantCount, endNodeId: endAnchor.current?.nodeId, endVariantId: endAnchor.current?.variantId, branch: startRef.current ?? undefined,
-          edges: edgesRef.current.some(Boolean) ? edgesRef.current : undefined,
-          points: points.map(({ lng, lat }) => [lng, lat])
-        })
+        const details = await window.maytrail.drawRouteLine(request)
         onSaved(details, details.drawnVariantId)
       } catch (reason) {
         toasts.show({ kind: 'error', text: describeError(reason) })
@@ -270,5 +278,15 @@ export function LineDrawing(props: LineDrawingProps) {
     }
   }, [map, isCurrent, magnetic, tolerance, onStatus, onAnchor, starts, ends, routeId, existingVariantCount, speed, onSaved, onSaving, toasts])
 
-  return null
+  if (!confirmation) return null
+  return <ActionDialog title="Сохранить линию?" submitLabel="Сохранить" onClose={() => {
+    setConfirmation(null)
+    saving.current = false
+    onSaving(false)
+  }} onSubmit={async () => {
+    const saved = await window.maytrail.drawRouteLine(confirmation.request)
+    onSaved(saved, saved.drawnVariantId)
+  }}>
+    <p>После сохранения вариант {confirmation.letter} перейдёт из утверждённого в черновик.</p>
+  </ActionDialog>
 }

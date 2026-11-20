@@ -1,3 +1,4 @@
+import { confirmVariantEdit } from './variantEdit'
 import { createHash } from 'node:crypto'
 import type { NodeDeletionPreview, SegmentDetails } from '@shared/ipc'
 import { hadSnap, isPosition, type Position } from '@shared/model'
@@ -39,7 +40,7 @@ function planDeletion(routeId: number, request: Record<string, unknown>) {
       node.lng !== request.from[0] || node.lat !== request.from[1]) throw new Error('Узел изменился или недоступен')
   const { segments, variants } = nodeConnections(details, node.id)
   if (!variants.some(v => v.id === request.variantId)) throw new Error('Узел отсутствует в выбранном варианте')
-  if (variants.some(v => v.status !== 'draft')) throw new Error('Узел входит в утверждённый или архивный вариант')
+  if (variants.some(v => v.status === 'archived')) throw new Error('Узел входит в архивный вариант')
   const byId = new Map(details.segments.map(s => [s.id, s]))
   const paths = variants.map(variant => {
     const chain = variant.segmentIds.map(id => byId.get(id)!)
@@ -107,6 +108,7 @@ export function previewNodeDeletion(routeId: number, request: Record<string, unk
 export function deleteEditorNode(routeId: number, request: Record<string, unknown>): void {
   const { node, joined, groups, changes, version } = planDeletion(routeId, request)
   if (request.version !== undefined && request.version !== version) throw new Error('Маршрут изменился. Откройте предпросмотр заново.')
+  confirmVariantEdit(groups.map(g => g.variant), request.confirmedVariantId)
   const joinedId = joined && createSegment(joined.input).id
   if (joined && joinedId !== undefined) {
     for (const { source, from, to, offset, reverse } of joined.surfaces) copySurfaces(source, joinedId, from, to, offset, reverse)

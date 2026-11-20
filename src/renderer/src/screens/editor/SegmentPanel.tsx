@@ -1,12 +1,13 @@
 import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
-import { snapCandidateLabel, type SnapCandidate, type SnapProgress } from '@shared/osm'
+import { snapCandidateMetrics, type SnapCandidate, type SnapProgress } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
 import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
 
 
 interface SegmentPanelProps {
+  approvalWarning?: string
   canEditGeometry: boolean
   routeDoNotSnap: boolean
   loading: Partial<SnapProgress> | null
@@ -27,7 +28,7 @@ interface SegmentPanelProps {
   onOpenSnapSettings: () => void
 }
 
-export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings, canEditGeometry, routeDoNotSnap, loading, error, choices, preview, onChoose, onSearch, onCancel, onApply, onSkip }: SegmentPanelProps) {
+export function SegmentPanel({ approvalWarning, segment, variantLetter, snapToleranceM, canEditSurface, onSurface, onClose, onOpenSnapSettings, canEditGeometry, routeDoNotSnap, loading, error, choices, preview, onChoose, onSearch, onCancel, onApply, onSkip }: SegmentPanelProps) {
   const excluded = routeDoNotSnap || segment.segment.doNotSnap
   const { state } = segment.segment
   const fragments = segment.reversed ? [...segment.segment.surfaces].reverse() : segment.segment.surfaces
@@ -116,10 +117,11 @@ export function SegmentPanel({ segment, variantLetter, snapToleranceM, canEditSu
             {choices.length === 0 && <p>Тропа рядом не найдена. Можно включить «Не привязывать» для этого участка.</p>}
             {choices.map((choice, index) => <label className="check-row" key={choice.osmId}>
               <input type="radio" name="snap-choice" checked={preview === choice} onChange={() => onChoose(index)} />
-              {snapCandidateLabel(choice)} · отклонение {Math.round(choice.deviationM)} м · {Math.round(choice.lengthM)} м
+              {snapCandidateMetrics(choice)}
             </label>)}
             {preview && <p>{preview.partial ? 'Совпала часть участка. Остальное сохранится без привязки.' : 'Пунктиром показан предложенный путь.'}
               {' '}Длина: {Math.round(segment.lengthM)} → {Math.round(preview.lengthM)} м.</p>}
+            {preview && approvalWarning && <p>{approvalWarning}</p>}
             {preview && <Button small variant="primary" disabled={!canEditGeometry} onClick={onApply}>Применить привязку</Button>}
             <Button small onClick={onCancel}>Отмена</Button>
           </>}

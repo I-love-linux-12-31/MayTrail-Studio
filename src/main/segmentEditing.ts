@@ -1,3 +1,4 @@
+import { confirmVariantEdit } from './variantEdit'
 import { isPosition } from '@shared/model'
 import { applyVertexEdit, isSegmentEdgeIndex } from '@shared/vertexEditing'
 import { openDatabase } from './database'
@@ -29,7 +30,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (request.kind === 'deleteSegment') {
-      if (active && active.status !== 'draft') throw new Error('Редактировать можно только черновик')
+      confirmVariantEdit(active ? [active] : [], request.confirmedVariantId)
       const db = openDatabase()
       if (active && owners.length > 1) {
         db.prepare('DELETE FROM variant_segment WHERE variant_id = ? AND segment_id = ?').run(active.id, segment.id)
@@ -41,11 +42,11 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       if (active) saveVariantParts(active, partsAfterDeletion(listVariantSegments(active.id)))
       return
     }
-    if (owners.some(v => v.status !== 'draft')) throw new Error('Участок входит в утверждённый или архивный вариант')
     if (request.kind === 'shift') {
-      shiftEditorSegment(routeId, segment.id, request.offset)
+      shiftEditorSegment(routeId, segment.id, request.offset, request.confirmedVariantId)
       return
     }
+    confirmVariantEdit(owners, request.confirmedVariantId)
     if (request.kind === 'resetOsmSurface') {
       resetOsmSurface(segment, request.expectedSurfaceIds)
       return

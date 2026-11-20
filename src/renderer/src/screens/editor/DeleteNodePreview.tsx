@@ -8,6 +8,7 @@ import { Button } from '../../components/ui'
 import { describeError } from '../../lib/format'
 
 export interface DeleteTarget {
+  approved?: { id: number; letter: string }
   nodeId: number
   variantId: number
   from: Position
@@ -73,7 +74,7 @@ export function DeleteNodePreview({ routeId, target, layers, onCancel, onSaved }
     committing.current = true
     setBusy(true)
     try {
-      onSaved(await window.maytrail.deleteRouteNode(routeId, target.nodeId, target.from, target.variantId, preview.version))
+      onSaved(await window.maytrail.deleteRouteNode(routeId, target.nodeId, target.from, target.variantId, preview.version, target.approved?.id))
     } catch (reason) {
       setError(describeError(reason))
       setBusy(false)
@@ -87,6 +88,7 @@ export function DeleteNodePreview({ routeId, target, layers, onCancel, onSaved }
       <span className="delete-preview-key">До удаления</span>
       {preview.after.length ? <span className="delete-preview-key after">После удаления</span> : <span>Все прилегающие участки будут удалены.</span>}
     </> : <span role="status">Рассчитываем изменения…</span>}
+    {target.approved && <span>После удаления вариант {target.approved.letter} перейдёт в черновик.</span>}
     <div className="delete-preview-actions">
       <Button autoFocus disabled={busy} onClick={onCancel}>Отмена</Button>
       <Button variant="danger" disabled={!preview || busy || !!error} onClick={() => void confirm()}>Удалить узел</Button>

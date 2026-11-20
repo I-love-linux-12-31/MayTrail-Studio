@@ -177,6 +177,7 @@ export interface NewRouteRequest {
 }
 
 export interface DrawLineRequest {
+  confirmedVariantId?: number
   edges?: (WayEdge | null)[]
   endNodeId?: number
   endVariantId?: number
@@ -219,6 +220,7 @@ export type SegmentEdit =
   | { kind: 'deleteSegment' }
 
 export type SegmentEditRequest = SegmentEdit & {
+  confirmedVariantId?: number
   routeId: number
   variantId: number | null
   segmentId: number
@@ -336,7 +338,7 @@ export interface MayTrailApi {
   openRouteEditor(routeId: number): Promise<EditorDetails>
   manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
   previewDeleteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<NodeDeletionPreview>
-  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number, version?: string): Promise<EditorDetails>
+  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number, version?: string, confirmedVariantId?: number): Promise<EditorDetails>
   moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
   manageRoute(routeId: number, action: RouteAction): Promise<void>
   editSegment(request: SegmentEditRequest): Promise<EditorDetails & { snapResult?: { segmentId: number; snappedM: number; totalM: number } }>

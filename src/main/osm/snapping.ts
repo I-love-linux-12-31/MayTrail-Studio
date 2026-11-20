@@ -6,7 +6,7 @@ import { bboxOf, deleteSurface, getRoute, getSegment, getSettings, listOsmWaysIn
   listSurfacesBySegment, polylineLengthM, updateSegment, updateSurface } from '../repository'
 import { connectedWayChains, tracedWayChains } from './wayChains'
 import { getRouteDetails } from '../routeOverview'
-import { writeMovedNodes } from '../routeMovement'
+import { movedEndsGeometry, writeMovedNodes } from '../routeMovement'
 import { bindSegmentWays } from './segmentBindings'
 import { splitSegment } from '../routeTopology'
 
@@ -146,8 +146,11 @@ export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
   const segment = getSnapSegment(segmentId)
   const tolerance = getSettings().snapToleranceM
   const details = getRouteDetails(segment.routeId)
-  const lockedSegments = new Set(details.variants.filter(v => v.status !== 'draft').flatMap(v => v.segmentIds))
+  const lockedSegments = new Set(details.variants.filter(v => v.status === 'archived' || (v.status === 'approved' && !v.segmentIds.includes(segmentId))).flatMap(v => v.segmentIds))
   const pinned = snappedNodeIds(details.segments, segment.id)
+  for (const s of details.segments) {
+    if (s.doNotSnap) { pinned.add(s.startNodeId); pinned.add(s.endNodeId) }
+  }
   const lockedNodes = new Set(pinned)
   for (const s of details.segments) {
     if (lockedSegments.has(s.id)) { lockedNodes.add(s.startNodeId); lockedNodes.add(s.endNodeId) }
@@ -211,7 +214,8 @@ export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
     .map(c => c.startConnector || c.endConnector ? { ...c, partial: true } : c)
     .sort((a, b) => a.deviationM - b.deviationM || compareMatches(a, b) || a.osmId.localeCompare(b.osmId))
     .slice(0, 3)
-  return osmId === undefined ? best : best.filter(c => c.osmId === osmId)
+  const selected = osmId === undefined ? best : best.filter(c => c.osmId === osmId)
+  return selected.map(candidate => snapPreview(segment, candidate, details.segments))
 }
 
 export function compareMatches(a: LineMatch, b: LineMatch): number {
@@ -231,18 +235,52 @@ export function lineMatcher(geometry: LineString, tolerance: number, keepRemaind
   return { bounds, matchWithRange, samplePoints, match: (target: LineString) => matchWithRange(target)?.result ?? null }
 }
 
-function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
+function splitPosition(segment: Segment, meters: number) {
   const coords = segment.geometry.coordinates
   let before = 0
   for (let i = 1; i < coords.length; i++) {
     const length = polylineLengthM([coords[i - 1], coords[i]])
     if (length && before + length + 1e-7 >= meters) {
       const point = between(coords[i - 1], coords[i], Math.min(1, (meters - before) / length))
-      return splitSegment(segment, owners, i, point).tail
+      return { index: i, point }
     }
     before += length
   }
   throw new Error('Граница совпадения вне участка')
+}
+
+function splitAt(segment: Segment, owners: Variant[], meters: number): Segment {
+  const { index, point } = splitPosition(segment, meters)
+  return splitSegment(segment, owners, index, point).tail
+}
+
+function snapPreview(segment: Segment, candidate: SnapCandidate, segments: Segment[]): SnapCandidate {
+  const lines: LineString[] = []
+  const add = (coordinates: Position[]) => { lines.push({ type: 'LineString', coordinates }) }
+  const coords = segment.geometry.coordinates
+  const first = candidate.points[0], last = candidate.points.at(-1)!
+  const moved = new Map<number, Position>()
+  const move = (id: number, old: Position, next: Position) => {
+    if (old[0] !== next[0] || old[1] !== next[1]) moved.set(id, next)
+  }
+  if (candidate.fromM > 0) {
+    const { index } = splitPosition(segment, candidate.fromM)
+    add([...coords.slice(0, index), first])
+  } else if (candidate.startConnector) add([coords[0], first])
+  else move(segment.startNodeId, coords[0], first)
+  if (candidate.toM < polylineLengthM(coords) - 1e-6) {
+    const { index, point } = splitPosition(segment, candidate.toM)
+    const atVertex = coords[index][0] === point[0] && coords[index][1] === point[1]
+    add([last, ...coords.slice(atVertex ? index + 1 : index)])
+  } else if (candidate.endConnector) add([last, coords.at(-1)!])
+  else move(segment.endNodeId, coords.at(-1)!, last)
+  const lengthM = lines.reduce((length, line) => length + polylineLengthM(line.coordinates), polylineLengthM(candidate.points))
+  for (const s of segments) {
+    if (s.id === segment.id) continue
+    const geometry = movedEndsGeometry(s, moved)
+    if (geometry) lines.push(geometry)
+  }
+  return { ...candidate, lengthM, adjacentLines: lines }
 }
 
 export function removeOsmSurfaces(segmentId: number): void {

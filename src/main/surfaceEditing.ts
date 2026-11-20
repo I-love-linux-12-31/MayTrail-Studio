@@ -1,18 +1,16 @@
+import { confirmVariantEdit } from './variantEdit'
 import { SURFACES, type Segment, type Variant } from '@shared/model'
 import { fillOsmSurfaces } from './osm/segmentBindings'
 import { segmentLengthM } from './routeOverview'
 import { variantSteps } from '@shared/variantPath'
 import {
-  createSurface, deleteSurface, getOsmSurface, getSegment, listSurfacesBySegment, listVariantSegments, updateVariant
+  createSurface, deleteSurface, getOsmSurface, getSegment, listSurfacesBySegment, listVariantSegments
 } from './repository'
 
 /** Интервал в интерфейсе отсчитывается от начала участка по ходу выбранного варианта. */
 export function editSurface(segment: Segment, owners: Variant[], active: Variant | undefined, req: Record<string, unknown>): void {
   const surface = SURFACES.find(value => value === req.surface)
   if (!surface) throw new Error('Выберите тип покрытия')
-  if (owners.some(v => v.status === 'archived')) throw new Error('Участок входит в архивный вариант')
-  const approved = owners.find(v => v.status === 'approved')
-  if (approved?.id !== req.confirmedVariantId) throw new Error('Проверьте смену статуса утверждённого варианта')
   const existing = listSurfacesBySegment(segment.id)
   if (JSON.stringify(existing.map(f => f.id)) !== JSON.stringify(req.expectedSurfaceIds)) {
     throw new Error('Покрытие уже изменилось. Откройте маршрут заново')
@@ -32,7 +30,7 @@ export function editSurface(segment: Segment, owners: Variant[], active: Variant
     }
   }
   if (from < 0 || to > length || from >= to) throw new Error('Границы должны находиться внутри участка, начало — раньше конца')
-  if (approved) updateVariant(approved.id, { status: 'draft' })
+  confirmVariantEdit(owners, req.confirmedVariantId)
   for (const fragment of existing) {
     if (req.range !== undefined && (fragment.toM <= from || fragment.fromM >= to)) continue
     deleteSurface(fragment.id)
