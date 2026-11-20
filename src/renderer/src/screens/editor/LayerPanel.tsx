@@ -50,6 +50,8 @@ interface LayerPanelProps {
   archive: RouteSummary[]
   archiveTrackId: number | null
   onArchiveTrack: (routeId: number | null) => void
+  showSegmentLabels: boolean
+  onSegmentLabels: (show: boolean) => void
   showHiddenDashed: boolean
   onShowHiddenDashed: (value: boolean) => void
   brightness: number
@@ -131,8 +133,8 @@ export function LayerPanel(props: LayerPanelProps) {
             ))}
           </select>
         </div>
-        <label className="check-row is-disabled" title="Появится вместе с редактором участков">
-          <input type="checkbox" disabled />
+        <label className="check-row">
+          <input type="checkbox" checked={props.showSegmentLabels} onChange={e => props.onSegmentLabels(e.target.checked)} />
           Подписи участков (длина, время)
         </label>
         <label className="check-row">

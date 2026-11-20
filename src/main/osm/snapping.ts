@@ -269,12 +269,13 @@ function moveSnapEnds(segment: Segment, points: Position[]) {
   writeMovedNodes(moved, neighbors, 'snap')
 }
 
-export function applySnap(original: Segment, owners: Variant[], requested: unknown): void {
+export function applySnap(original: Segment, owners: Variant[], requested: unknown) {
   const osmId = requested && typeof requested === 'object' && 'osmId' in requested ? requested.osmId : null
   const candidate = typeof osmId === 'string' ? findSnap(original.id, osmId)[0] : undefined
   if (!candidate || JSON.stringify(candidate) !== JSON.stringify(requested)) throw new Error('Предложение изменилось. Выполните поиск ещё раз')
   let segment = candidate.partial ? detachFromOsmWay(original) : original
-  const splitEnd = candidate.toM < polylineLengthM(original.geometry.coordinates) - 1e-6
+  const originalM = polylineLengthM(original.geometry.coordinates)
+  const splitEnd = candidate.toM < originalM - 1e-6
   if (splitEnd) {
     splitAt(segment, owners, candidate.toM)
     segment = getSegment(segment.id)!
@@ -308,4 +309,6 @@ export function applySnap(original: Segment, owners: Variant[], requested: unkno
   if (candidate.startConnector) segment = splitSegment(getSegment(segment.id)!, owners, 1, points[1]).tail
   const parts = candidate.parts ?? [{ osmId: candidate.osmId, surface: candidate.surface, endIndex: candidate.points.length - 1 }]
   bindSegmentWays(segment.id, candidate.points, parts)
+  return { segmentId: segment.id, snappedM: polylineLengthM(candidate.points),
+    totalM: Math.max(0, originalM - oldLength) + length }
 }

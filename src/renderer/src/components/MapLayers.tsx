@@ -5,8 +5,9 @@ import { polylineMidpoint } from '@shared/distance'
 import { shiftedLine } from '@shared/archiveShift'
 import type { RouteDetails } from '@shared/ipc'
 import type { LineString, Position, Segment, SegmentState } from '@shared/model'
+import { formatDuration, formatKm } from '../lib/format'
 import { resolveCssColor, type VariantStats } from '../lib/routeStats'
-import { bindLineDrag, enableTrackDrag } from './trackDrag'
+import { bindMapDrag, enableTrackDrag } from './trackDrag'
 import { useMap } from './MapView'
 
 // Слои маршрута на карте: варианты, узлы, архивные треки. Рисуются Leaflet
@@ -61,6 +62,7 @@ interface RouteLayersProps {
   activeVariantId: number | null
   selectedSegmentIds: ReadonlySet<number>
   /** Скрытые варианты пунктиром (макет E9); иначе скрытые не рисуются. */
+  showSegmentLabels: boolean
   showHiddenDashed: boolean
   /** Меняется при смене темы — цвета линий берутся из CSS-переменных. */
   theme: string
@@ -112,7 +114,7 @@ export function RouteLayers({
   variants,
   activeVariantId,
   selectedSegmentIds,
-  showHiddenDashed,
+  showSegmentLabels, showHiddenDashed,
   theme,
   onSegmentClick,
   onSegmentContextMenu
@@ -128,6 +130,7 @@ export function RouteLayers({
     const group = L.layerGroup().addTo(map)
     const cleanups: (() => void)[] = []
     const preview = L.polyline([], { color: resolveCssColor('var(--accent)'), weight: 4, interactive: false }).addTo(group)
+    const dragHint = L.tooltip({ direction: 'top', offset: [0, -12] })
     const segmentsById = new Map(details.segments.map(segment => [segment.id, segment]))
 
     const pinned = snappedNodeIds(details.segments)
@@ -177,7 +180,7 @@ export function RouteLayers({
       hit.addTo(group)
       const ends = movableSegmentEnds(segment, pinned)
       if (moveSegments && ends && !locked.has(segment.id) && !ends.some(id => lockedEnds.has(id))) {
-        cleanups.push(bindLineDrag(map!, hit,
+        cleanups.push(bindMapDrag(map!, hit,
           delta => previewShift(ends, segmentId, delta),
           delta => handlersRef.current.onSegmentMove?.(segmentId, variantId, delta)))
       }
@@ -205,6 +208,7 @@ export function RouteLayers({
     )
     const shared = differences ? new Set(variants[0]?.stats.variant.segmentIds.filter(id =>
       variants.every(layer => layer.stats.variant.segmentIds.includes(id)))) : null
+    const labeledSegments = new Set<number>()
     for (const layer of ordered) {
       if (!differences && layer.hidden && !showHiddenDashed) continue
       const active = layer.stats.variant.id === activeVariantId
@@ -212,7 +216,15 @@ export function RouteLayers({
       const style = layer.hidden
         ? { weight: 2.5, dashArray: '8 7', opacity: 0.55 }
         : { weight: active ? 4 : 3, opacity: active ? 1 : 0.85 }
-      for (const id of layer.stats.variant.segmentIds) {
+      for (const stats of layer.stats.segments) {
+        const id = stats.segment.id
+        if (showSegmentLabels && !layer.hidden && !labeledSegments.has(id)) {
+          labeledSegments.add(id)
+          const center = polylineMidpoint(stats.segment.geometry.coordinates)
+          if (center) L.tooltip({ permanent: true, interactive: false, direction: 'bottom', offset: [0, 6], className: 'segment-map-label' })
+            .setLatLng([center[1], center[0]])
+            .setContent(`${formatKm(stats.lengthM)} км · ${formatDuration(stats.hours)}`).addTo(group)
+        }
         const lineStyle = shared ? (shared.has(id) ? { weight: 2, opacity: 0.25 } : { weight: 6, opacity: 1 }) : style
         addSegmentLine(id, color, lineStyle, layer.stats.variant.id)
       }
@@ -249,7 +261,7 @@ export function RouteLayers({
           iconSize: [20, 20]
         }),
         title: pinned.has(node.id) ? `${nodeTime.label} · закреплён на тропе` : nodeTime.label,
-        interactive, draggable: moveNodes && (explicitMoveNodeId === null || node.id === explicitMoveNodeId), keyboard: interactive
+        interactive, keyboard: interactive
       }).addTo(group)
       const openNodeMenu = (event: L.LeafletMouseEvent) => {
         L.DomEvent.stop(event.originalEvent)
@@ -271,17 +283,21 @@ export function RouteLayers({
         event.stopPropagation()
         if (!event.repeat) handlersRef.current.onNodeDelete(node.id)
       })
-      marker.on('drag', () => {
-        const point = marker.getLatLng()
-        previewShift([node.id], null, [point.lng - node.lng, point.lat - node.lat])
-      })
-      marker.on('dragend', () => {
-        preview.setLatLngs([])
-        const point = marker.getLatLng().wrap()
+      if (moveNodes && (explicitMoveNodeId === null || node.id === explicitMoveNodeId)) {
+        element?.classList.add('leaflet-marker-draggable')
         const from = L.latLng(node.lat, node.lng)
-        marker.setLatLng(from)
-        if (!from.equals(point)) handlersRef.current.onNodeMove(node.id, [point.lng, point.lat], from.distanceTo(point))
-      })
+        cleanups.push(bindMapDrag(map, marker, delta => {
+          marker.setLatLng([node.lat + delta[1], node.lng + delta[0]])
+          previewShift([node.id], null, delta)
+          if (delta[0] || delta[1]) {
+            const to = marker.getLatLng()
+            dragHint.setLatLng(to).setContent(`Δ ${Math.round(from.distanceTo(to))} м · Shift — по оси`).addTo(group)
+          } else group.removeLayer(dragHint)
+        }, delta => {
+          const to = L.latLng(node.lat + delta[1], node.lng + delta[0]).wrap()
+          handlersRef.current.onNodeMove(node.id, [delta[0] ? to.lng : node.lng, to.lat], from.distanceTo(to))
+        }, true))
+      }
     })
 
     return () => {
@@ -290,7 +306,7 @@ export function RouteLayers({
       cleanups.forEach(cleanup => cleanup())
       group.remove()
     }
-  }, [interactive, differences, moveNodes, explicitMoveNodeId, moveSegments, map, details, variants, activeVariantId, selectedSegmentIds, showHiddenDashed, theme])
+  }, [interactive, differences, moveNodes, explicitMoveNodeId, moveSegments, map, details, variants, activeVariantId, selectedSegmentIds, showSegmentLabels, showHiddenDashed, theme])
 
   return null
 }

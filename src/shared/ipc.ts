@@ -331,7 +331,7 @@ export interface MayTrailApi {
   deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<EditorDetails>
   moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
   manageRoute(routeId: number, action: RouteAction): Promise<void>
-  editSegment(request: SegmentEditRequest): Promise<EditorDetails>
+  editSegment(request: SegmentEditRequest): Promise<EditorDetails & { snapResult?: { segmentId: number; snappedM: number; totalM: number } }>
   replayRouteEdit(routeId: number, direction: 'undo' | 'redo', id: number): Promise<EditorDetails>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
   listRoutes(): Promise<Route[]>

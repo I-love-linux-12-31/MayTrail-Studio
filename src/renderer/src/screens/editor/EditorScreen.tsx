@@ -11,7 +11,7 @@ import { MapView } from '../../components/MapView'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Modal, Toggle } from '../../components/ui'
-import { describeError, formatDuration } from '../../lib/format'
+import { describeError, formatDuration, formatKm } from '../../lib/format'
 import {
   LINE_COLORS,
   SURFACE_TITLE,
@@ -75,6 +75,9 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const menu = useMenu()
 
   const [details, setDetails] = useState<EditorDetails | null>(null)
+  const [focusGeometry, setFocusGeometry] = useState<LineGeometry | null>(null)
+  const currentEdit = useRef(details?.history.undo)
+  currentEdit.current = details?.history.undo
   const [loadError, setLoadError] = useState<string | null>(null)
   const [archive, setArchive] = useState<RouteSummary[]>([])
   const [activeVariantId, setActiveVariantId] = useState<number | null>(null)
@@ -100,6 +103,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
   const roadView = satellite ? 'satellite' : 'osm'
   const showRoads = roadVisibility[roadView]
   const [brightness, setBrightness] = useState(1)
+  const [showSegmentLabels, setShowSegmentLabels] = useState(false)
   const [showHiddenDashed, setShowHiddenDashed] = useState(true)
   const [archiveTrack, setArchiveTrack] = useState<{ id: number; lines: LineGeometry[] } | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -272,8 +276,24 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         setRightPanel(null)
       }
       if (action.kind === 'applySnap') {
-        const label = action.candidate.partial ? 'Часть участка привязана' : 'Участок привязан'
-        toasts.show({ kind: 'success', text: `${label} · ${action.candidate.name}` })
+        const result = saved.snapResult
+        if (action.candidate.partial && result) {
+          const length = result.totalM < 1000
+            ? `${Math.round(result.snappedM)} из ${Math.round(result.totalM)} м`
+            : `${formatKm(result.snappedM)} из ${formatKm(result.totalM)} км`
+          toasts.show({ kind: 'success', text: `Привязано ${length}. Остальное — без привязки.`,
+            action: { label: 'Показать', onClick: () => {
+              if (currentEdit.current !== saved.history.undo) {
+                toasts.show({ text: 'После привязки маршрут изменился' })
+                return
+              }
+              setActiveVariantId(variantId)
+              selectSegment(result.segmentId, variantId)
+              setFocusGeometry(saved.segments.find(s => s.id === result.segmentId)!.geometry)
+            } } })
+        } else {
+          toasts.show({ kind: 'success', text: `Участок привязан · ${action.candidate.name}` })
+        }
       }
       return saved
     })
@@ -719,6 +739,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
             variants={highlightComparison ? compared : variantLayers}
             activeVariantId={activeVariantId}
             selectedSegmentIds={rightPanel?.kind === 'wholeVariant' || rightPanel?.kind === 'segment' ? selectedIds : NO_SEGMENTS}
+            showSegmentLabels={showSegmentLabels}
             showHiddenDashed={showHiddenDashed}
             theme={basemap.theme}
             onSegmentClick={(id, variantId, hit) => {
@@ -764,7 +785,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         )}
         <FitOnce lines={routeLines} />
 
-        <EditorSidebar
+        <EditorSidebar focusGeometry={focusGeometry}
           details={details}
           variants={variantLayers}
           active={active}
@@ -854,6 +875,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 archive={archive}
                 archiveTrackId={archiveTrack?.id ?? null}
                 onArchiveTrack={selectArchiveTrack}
+                showSegmentLabels={showSegmentLabels}
+                onSegmentLabels={setShowSegmentLabels}
                 showHiddenDashed={showHiddenDashed}
                 onShowHiddenDashed={setShowHiddenDashed}
                 brightness={brightness}

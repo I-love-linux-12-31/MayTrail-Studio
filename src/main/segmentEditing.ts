@@ -13,7 +13,8 @@ import { shiftEditorSegment } from './routeMovement'
 import { partsAfterDeletion, saveVariantParts, splitSegment } from './routeTopology'
 
 export function editRouteSegment(routeId: number, request: Record<string, unknown>) {
-  return recordRouteEdit(routeId, () => {
+  let snapResult: ReturnType<typeof applySnap> | undefined
+  const details = recordRouteEdit(routeId, () => {
     const route = getRoute(routeId)
     const segment = typeof request.segmentId === 'number' ? getSegment(request.segmentId) : undefined
     if (!route || route.isArchive || !segment || segment.routeId !== routeId) throw new Error('Участок недоступен для правки')
@@ -50,7 +51,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (request.kind === 'applySnap') {
-      applySnap(segment, owners, request.candidate)
+      snapResult = applySnap(segment, owners, request.candidate)
       return
     }
     if (request.kind === 'doNotSnap' && typeof request.value === 'boolean') {
@@ -68,4 +69,5 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
     if (change.osmWayId === null) removeOsmSurfaces(segment.id)
     updateSegment(segment.id, change)
   })
+  return { ...details, snapResult }
 }

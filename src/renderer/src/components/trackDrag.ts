@@ -6,7 +6,7 @@ export function enableTrackDrag(map: L.Map, group: L.LayerGroup, lines: L.LatLng
   stroke: L.Polyline, label: L.Marker | undefined, commit: (offset: Position) => void, onPreview: (offset: Position) => void): () => void {
   const hit = L.polyline(lines, { weight: 20, opacity: 0, bubblingMouseEvents: false }).addTo(group)
   const labelOrigin = label?.getLatLng()
-  return bindLineDrag(map, hit, offset => {
+  return bindMapDrag(map, hit, offset => {
     onPreview(offset)
     const move = (p: L.LatLng) => L.latLng(p.lat + offset[1], p.lng + offset[0])
     stroke.setLatLngs(lines.map(line => line.map(move)))
@@ -14,9 +14,10 @@ export function enableTrackDrag(map: L.Map, group: L.LayerGroup, lines: L.LatLng
   }, commit)
 }
 
-export function bindLineDrag(map: L.Map, hit: L.Polyline, preview: (offset: Position) => void,
-  commit: (offset: Position) => void): () => void {
-  const path = hit.getElement() as SVGPathElement
+export function bindMapDrag(map: L.Map, hit: L.Polyline | L.Marker, preview: (offset: Position) => void,
+  commit: (offset: Position) => void, constrainWithShift = false): () => void {
+  const path = hit.getElement() as SVGPathElement | HTMLElement
+  const events: Pick<HTMLElement, 'addEventListener' | 'removeEventListener'> = path
   path.style.touchAction = 'none'
   let origin: L.Point
   let dragged = false
@@ -27,6 +28,17 @@ export function bindLineDrag(map: L.Map, hit: L.Polyline, preview: (offset: Posi
   let frame = 0
   let offset: Position = [0, 0]
 
+  let lastMove: PointerEvent | null = null
+  function key(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      suppressClick = dragged
+      reset()
+    } else if (event.key === 'Shift' && lastMove) {
+      updateOffset(lastMove, event.shiftKey)
+    }
+  }
   function down(event: PointerEvent): void {
     if (!event.isPrimary || event.button !== 0 || pointerId !== null) return
     event.preventDefault()
@@ -38,15 +50,29 @@ export function bindLineDrag(map: L.Map, hit: L.Polyline, preview: (offset: Posi
     pointerId = event.pointerId
     panEnabled = map.dragging.enabled()
     map.dragging.disable()
-    path.setPointerCapture(pointerId)
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('keyup', key, true)
+    if (event.pointerType !== 'mouse') path.setPointerCapture(pointerId)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
     path.style.cursor = 'grabbing'
   }
   function move(event: PointerEvent): void {
     if (!start || event.pointerId !== pointerId) return
     if (!dragged && map.mouseEventToContainerPoint(event).distanceTo(origin) < 3) return
     dragged = true
+    lastMove = event
+    updateOffset(event, event.shiftKey)
+  }
+  function updateOffset(event: PointerEvent, shift: boolean) {
+    if (!start) return
     const point = map.mouseEventToLatLng(event)
     offset = [point.lng - start.lng, point.lat - start.lat]
+    if (constrainWithShift && shift) {
+      const delta = map.mouseEventToContainerPoint(event).subtract(origin)
+      if (Math.abs(delta.x) >= Math.abs(delta.y)) offset[1] = 0
+      else offset[0] = 0
+    }
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; preview(offset) })
   }
   function reset(): void {
@@ -54,6 +80,11 @@ export function bindLineDrag(map: L.Map, hit: L.Polyline, preview: (offset: Posi
     const id = pointerId
     pointerId = null
     start = null
+    lastMove = null
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('keydown', key, true)
+    window.removeEventListener('keyup', key, true)
     cancelAnimationFrame(frame)
     frame = 0
     offset = [0, 0]
@@ -76,21 +107,17 @@ export function bindLineDrag(map: L.Map, hit: L.Polyline, preview: (offset: Posi
       suppressClick = false
     }
   }
-  path.addEventListener('click', click, true)
-  path.addEventListener('pointerdown', down)
-  path.addEventListener('pointermove', move)
-  path.addEventListener('pointerup', up)
-  path.addEventListener('lostpointercapture', reset)
-  path.addEventListener('pointercancel', reset)
+  events.addEventListener('click', click, true)
+  events.addEventListener('pointerdown', down)
+  events.addEventListener('lostpointercapture', reset)
+  events.addEventListener('pointercancel', reset)
   window.addEventListener('blur', reset)
   return () => {
     reset()
-    path.removeEventListener('click', click, true)
-    path.removeEventListener('pointerdown', down)
-    path.removeEventListener('pointermove', move)
-    path.removeEventListener('pointerup', up)
-    path.removeEventListener('lostpointercapture', reset)
-    path.removeEventListener('pointercancel', reset)
+    events.removeEventListener('click', click, true)
+    events.removeEventListener('pointerdown', down)
+    events.removeEventListener('lostpointercapture', reset)
+    events.removeEventListener('pointercancel', reset)
     window.removeEventListener('blur', reset)
   }
 }

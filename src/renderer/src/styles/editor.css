@@ -1112,3 +1112,13 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
   color: var(--text);
   border-radius: 2px;
 }
+
+.leaflet-tooltip.segment-map-label {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+  pointer-events: none;
+}
+.leaflet-tooltip-bottom.segment-map-label::before {
+  border-bottom-color: var(--surface);
+}

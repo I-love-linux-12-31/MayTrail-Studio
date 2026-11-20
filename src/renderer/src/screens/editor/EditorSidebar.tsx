@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import { useEffect, useCallback, useRef, type MouseEvent } from 'react'
 import { SURFACES, type LineString, type SegmentState } from '@shared/model'
 import type { RouteDetails } from '@shared/ipc'
 import { Icon, type IconName } from '../../components/Icon'
@@ -12,6 +12,7 @@ import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '../../lib/r
 // варианта, итог по длине и времени.
 
 interface EditorSidebarProps {
+  focusGeometry: LineString | null
   details: RouteDetails | null
   variants: VariantLayer[]
   active: VariantStats | null
@@ -41,7 +42,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
 
   const { map, isCurrent } = useMap()
 
-  function focusLines(lines: LineString[]): void {
+  const focusLines = useCallback((lines: LineString[]): void => {
     if (!isCurrent(map) || !lines.length) return
     const canvas = map.getContainer()
     const view = canvas.parentElement
@@ -56,7 +57,15 @@ export function EditorSidebar(props: EditorSidebarProps) {
       paddingBottomRight: [(right ? bounds.right - right.left : 0) + gap, (bottom ? bounds.bottom - bottom.top : 0) + gap],
       animate: false
     })
-  }
+  }, [map, isCurrent])
+
+  const lastFocus = useRef<LineString | null>(null)
+  useEffect(() => {
+    if (props.focusGeometry && props.focusGeometry !== lastFocus.current && isCurrent(map)) {
+      focusLines([props.focusGeometry])
+      lastFocus.current = props.focusGeometry
+    }
+  }, [props.focusGeometry, focusLines, isCurrent, map])
 
   return (
     <aside className="editor-sidebar floating">
