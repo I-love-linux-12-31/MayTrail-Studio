@@ -121,7 +121,7 @@ export function computeVariantStats(
     .filter((segment): segment is SegmentDetails => segment !== undefined)
 
   // Узлы по ходу варианта: участок может быть пройден в обратную сторону.
-  const steps = variantSteps(ordered)
+  const steps = variantSteps(ordered, variant.reversedSegmentIds)
   const nodeCount = steps.length + steps.filter(step => step.beginsPart).length
   const meters = emptyMeters()
   const nodes: NodeTime[] = []
@@ -166,7 +166,7 @@ export function computeVariantStats(
     hours,
     meters,
     nodes,
-    offTrailM: ordered.filter(segment => segment.doNotSnap).reduce((sum, segment) => sum + segment.lengthM, 0),
+    offTrailM: ordered.filter(segment => details.route.doNotSnap || segment.doNotSnap).reduce((sum, segment) => sum + segment.lengthM, 0),
     outdatedCount: ordered.filter(segment => segment.state === 'snap_outdated').length
   }
 }
@@ -212,5 +212,5 @@ export function resolveCssColor(css: string): string {
  * сторону, разворачивается; стыковая точка добавляется один раз.
  */
 export function variantGeometry(stats: VariantStats): LineString[] {
-  return variantLines(stats.segments.map(s => s.segment))
+  return variantLines(stats.segments.map(s => s.segment), stats.variant.reversedSegmentIds)
 }

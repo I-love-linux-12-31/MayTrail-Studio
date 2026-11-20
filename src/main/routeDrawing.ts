@@ -13,6 +13,8 @@ import {
   listNodesByRoute,
   listVariantsByRoute,
   polylineLengthM,
+  listVariantSegments,
+  reversedSegmentIds,
   setVariantSegments
 } from './repository'
 import { bindSegmentWays } from './osm/segmentBindings'
@@ -37,7 +39,7 @@ export function createEmptyRoute(request: unknown): number {
   return openDatabase().transaction(() => {
     const route = createRoute({ name, year, doNotSnap })
     if (request.archiveFrom !== undefined && request.copyFrom !== undefined) throw new Error('Выберите одну основу маршрута')
-    if (request.archiveFrom !== undefined) startFromArchive(request.archiveFrom, route.id, doNotSnap)
+    if (request.archiveFrom !== undefined) startFromArchive(request.archiveFrom, route.id)
     if (request.copyFrom !== undefined) copyRouteContents(request.copyFrom, route.id)
     return route.id
   })()
@@ -49,7 +51,7 @@ function continuation(routeId: number, branch: ReturnType<typeof branchPrefix>, 
   const target = details.variants.find(v => v.id === endVariantId)
   if (!target) throw new Error('Вариант назначения изменился')
   const byId = new Map(details.segments.map(s => [s.id, s]))
-  const steps = variantSteps(target.segmentIds.map(id => byId.get(id)!))
+  const steps = variantSteps(target.segmentIds.map(id => byId.get(id)!), target.reversedSegmentIds)
   const departure = steps.findIndex(step => step.start === endNodeId)
   const arrival = steps.findIndex(step => step.end === endNodeId)
   if (arrival < 0 && departure < 0) throw new Error('Конечный узел больше не входит в выбранный вариант')
@@ -60,7 +62,8 @@ function continuation(routeId: number, branch: ReturnType<typeof branchPrefix>, 
     if (beforeGap && afterGap?.beginsPart &&
         ((beforeGap.end === branch.node.id && afterGap.start === endNodeId) ||
          (beforeGap.end === endNodeId && afterGap.start === branch.node.id))) {
-      return { ids: target.segmentIds.slice(index), bridge: { variantId: target.id, reverse: afterGap.start === branch.node.id } }
+      return { ids: target.segmentIds.slice(index), reversedIds: target.reversedSegmentIds,
+        bridge: { variantId: target.id, reverse: afterGap.start === branch.node.id } }
     }
   }
   const atStart = steps[0].start === endNodeId
@@ -74,7 +77,8 @@ function continuation(routeId: number, branch: ReturnType<typeof branchPrefix>, 
 
   if (joinTracks) {
     const reverse = branch.prepend ? !atFinish : !atStart
-    return { ids: reverse ? [...target.segmentIds].reverse() : target.segmentIds, absorb: target.id }
+    const reversedIds = reverse ? target.segmentIds.filter((_, i) => !steps[i].reverse) : target.reversedSegmentIds
+    return { ids: reverse ? [...target.segmentIds].reverse() : target.segmentIds, reversedIds, absorb: target.id }
   }
   // При ответвлении используем общий остаток пути до его финиша. Вариант назначения остаётся самостоятельным.
   let ids: number[] = []
@@ -88,7 +92,7 @@ function continuation(routeId: number, branch: ReturnType<typeof branchPrefix>, 
     ids = target.segmentIds.slice(departure, to)
   }
   const used = new Set(branch.prefix)
-  return { ids: ids.some(id => used.has(id)) ? [] : ids }
+  return { ids: ids.some(id => used.has(id)) ? [] : ids, reversedIds: target.reversedSegmentIds }
 }
 
 /** Рисование сохраняется одним действием, в новом варианте или в конце существующего. До этого вся линия живёт на карте. */
@@ -162,7 +166,7 @@ export function writeDrawnLine(request: unknown) {
       const lengthM = polylineLengthM(coordinates)
       const segment = createSegment({
         routeId, startNodeId: start.id, endNodeId: end.id, geometry: { type: 'LineString', coordinates },
-        lengthM, doNotSnap: route.doNotSnap
+        lengthM
       })
       if (run.parts.length) bindSegmentWays(segment.id, coordinates, run.parts)
       drawn.push(segment.id)
@@ -170,7 +174,12 @@ export function writeDrawnLine(request: unknown) {
     }
     const existing = branch?.prefix ?? []
     const adjoining = target?.ids ?? []
-    if (branch?.prepend || target?.bridge?.reverse) drawn.reverse()
+    const reversedIds = branch ? reversedSegmentIds(listVariantSegments(branch.variantId)).filter(id => existing.includes(id)) : []
+    if (target) reversedIds.push(...target.reversedIds.filter(id => adjoining.includes(id)))
+    if (branch?.prepend || target?.bridge?.reverse) {
+      drawn.reverse()
+      reversedIds.push(...drawn)
+    }
     const ids = branch?.prepend ? [...adjoining, ...drawn, ...existing] : [...existing, ...drawn, ...adjoining]
     let variantId = target?.bridge?.variantId ?? branch?.extendVariantId ?? createVariant({ routeId }).id
     if (target?.absorb !== undefined) {
@@ -178,7 +187,7 @@ export function writeDrawnLine(request: unknown) {
       deleteVariant(Math.max(variantId, target.absorb))
       variantId = older
     }
-    setVariantSegments(variantId, ids)
+    setVariantSegments(variantId, ids, reversedIds)
     db.prepare("UPDATE route SET updated_at = datetime('now') WHERE id = ?").run(routeId)
     return { routeId, variantId }
   })()

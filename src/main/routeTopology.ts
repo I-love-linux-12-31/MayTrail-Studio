@@ -7,18 +7,18 @@ import { writeMovedNodes } from './routeMovement'
 import { getRouteDetails } from './routeOverview'
 import {
   createNode, createSegment, createSurface, createVariant, deleteVariant, deleteSurface, getSegment,
-  listSurfacesBySegment, listVariantSegments, polylineLengthM, setVariantSegments, updateSegment
+  listSurfacesBySegment, listVariantSegments, polylineLengthM, reversedSegmentIds, setVariantSegments, updateSegment
 } from './repository'
 
 function same(a: Position, b: Position): boolean {
   return a[0] === b[0] && a[1] === b[1]
 }
 
-export function saveVariantParts(variant: Variant, parts: number[][]): void {
+export function saveVariantParts(variant: Variant, parts: number[][], reversedIds: number[]): void {
   if (!parts.length) deleteVariant(variant.id)
   parts.forEach((ids, index) => {
     const id = index === 0 ? variant.id : createVariant({ routeId: variant.routeId }).id
-    setVariantSegments(id, ids)
+    setVariantSegments(id, ids, reversedIds)
   })
 }
 
@@ -28,7 +28,7 @@ export function partsAfterDeletion(links: VariantSegment[]): number[][] {
   const ids = links.map(link => link.segmentId)
   if (!links.some((link, i) => i > 0 && link.position > links[i - 1].position + 1)) return [ids]
   const segments = ids.map(id => getSegment(id)!)
-  const steps = variantSteps(segments)
+  const steps = variantSteps(segments, reversedSegmentIds(links))
   const parts: number[][] = [[]]
   links.forEach((link, i) => {
     if (i && steps[i].beginsPart && link.position > links[i - 1].position + 1) parts.push([])
@@ -52,10 +52,10 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
   if (!leftM || !rightM) throw new Error('Выберите точку внутри участка')
 
   const paths = owners.map(v => {
-    const ids = listVariantSegments(v.id).map(link => link.segmentId)
+    const links = listVariantSegments(v.id)
+    const ids = links.map(link => link.segmentId)
     const i = ids.indexOf(segment.id)
-    const nodes = variantSteps(ids.map(id => getSegment(id)!))
-    return { variantId: v.id, ids, i, reversed: nodes[i].reverse }
+    return { variantId: v.id, ids, i, reversed: links[i].reversed, reversedIds: reversedSegmentIds(links) }
   })
   const node = createNode(segment.routeId, point[1], point[0])
   const fraction = leftM / (leftM + rightM)
@@ -74,7 +74,8 @@ export function splitSegment(segment: Segment, owners: Variant[], index: number,
   }
   for (const path of paths) {
     path.ids.splice(path.i, 1, ...(path.reversed ? [tail.id, segment.id] : [segment.id, tail.id]))
-    setVariantSegments(path.variantId, path.ids)
+    if (path.reversed) path.reversedIds.push(tail.id)
+    setVariantSegments(path.variantId, path.ids, path.reversedIds)
   }
   return { node, tail }
 }
@@ -107,7 +108,7 @@ export function branchPrefix(routeId: number, anchor: unknown, start: Position, 
   const node = details.nodes.find(n => n.id === nodeId)
   if (!node || typeof index !== 'number' || !Number.isInteger(index)) throw new Error('Не найден узел варианта')
   const segments = new Map(details.segments.map(s => [s.id, s]))
-  const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!))
+  const ids = variantSteps(variant.segmentIds.map(id => segments.get(id)!), variant.reversedSegmentIds)
   if ((ids[index]?.start !== node.id && ids[index - 1]?.end !== node.id) || !same(start, [node.lng, node.lat])) throw new Error('Узел ответвления изменился')
   if (extend) {
     confirmVariantEdit([variant], confirmedId)

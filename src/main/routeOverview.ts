@@ -10,6 +10,7 @@ import {
   listSegmentsByRoute,
   listSurfacesByRoute,
   listVariantSegments,
+  reversedSegmentIds,
   listVariantsByRoute,
   polylineLengthM
 } from './repository'
@@ -37,10 +38,10 @@ export function getRouteDetails(routeId: number): RouteDetails {
     surfaces: surfacesBySegment.get(segment.id) ?? []
   }))
 
-  const variants = listVariantsByRoute(routeId).map(variant => ({
-    ...variant,
-    segmentIds: listVariantSegments(variant.id).map(link => link.segmentId)
-  }))
+  const variants = listVariantsByRoute(routeId).map(variant => {
+    const links = listVariantSegments(variant.id)
+    return { ...variant, segmentIds: links.map(link => link.segmentId), reversedSegmentIds: reversedSegmentIds(links) }
+  })
 
   return { route, nodes: listNodesByRoute(routeId), segments, variants }
 }

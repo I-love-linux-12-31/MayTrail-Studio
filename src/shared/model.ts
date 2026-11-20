@@ -122,6 +122,7 @@ export interface VariantSegment {
   variantId: number
   segmentId: number
   position: number
+  reversed: boolean
 }
 
 // Дорога/тропа OpenStreetMap (локальный кэш Overpass, ФТ-06, ФТ-08, ФТ-13).

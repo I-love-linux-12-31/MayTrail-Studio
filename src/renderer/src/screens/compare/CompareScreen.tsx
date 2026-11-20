@@ -180,7 +180,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     const variant = fromEditor ?? variants.find(v => v.status === 'approved') ?? variants[0]
     const byId = new Map(segments.map(s => [s.id, s]))
     const visible = variant ? variant.segmentIds.map(id => byId.get(id)!) : segments
-    return { visible, geometries: new Map(pending?.segments.map(s => [s.id, s.geometry])), lines: variantLines(visible) }
+    return { visible, geometries: new Map(pending?.segments.map(s => [s.id, s.geometry])), lines: variantLines(visible, variant?.reversedSegmentIds) }
   }, [editing, trackId, pending, archiveId, startSnap])
   const selected = draft?.visible.find(s => s.id === selectedId)
   const snapDisabledReason = !selected ? 'Сначала выберите участок архивного трека'

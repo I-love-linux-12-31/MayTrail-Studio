@@ -4,7 +4,7 @@ import { applyVertexEdit, isSegmentEdgeIndex } from '@shared/vertexEditing'
 import { openDatabase } from './database'
 import {
   deleteSegment, getRoute, getSegment, listSurfacesBySegment, listVariantSegments, listVariantsByRoute,
-  updateSegment
+  reversedSegmentIds, updateSegment
 } from './repository'
 import { recordRouteEdit } from './routeHistory'
 
@@ -31,6 +31,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
       return
     }
     if (request.kind === 'deleteSegment') {
+      const remaining = active ? listVariantSegments(active.id).filter(link => link.segmentId !== segment.id) : []
       confirmVariantEdit(active ? [active] : [], request.confirmedVariantId)
       const db = openDatabase()
       if (active && owners.length > 1) {
@@ -40,7 +41,7 @@ export function editRouteSegment(routeId: number, request: Record<string, unknow
         db.prepare(`DELETE FROM node WHERE id IN (?, ?) AND route_id = ? AND NOT EXISTS
           (SELECT 1 FROM segment WHERE start_node_id = node.id OR end_node_id = node.id)`).run(segment.startNodeId, segment.endNodeId, routeId)
       }
-      if (active) saveVariantParts(active, partsAfterDeletion(listVariantSegments(active.id)))
+      if (active) saveVariantParts(active, partsAfterDeletion(remaining), reversedSegmentIds(remaining))
       return
     }
     if (request.kind === 'shift') {

@@ -155,6 +155,7 @@ export interface SegmentDetails extends Segment {
 /** Вариант с упорядоченным списком участков. */
 export interface VariantDetails extends Variant {
   segmentIds: number[]
+  reversedSegmentIds: number[]
 }
 
 export type VariantAction =

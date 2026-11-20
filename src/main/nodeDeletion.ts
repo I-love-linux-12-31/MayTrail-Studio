@@ -44,7 +44,7 @@ function planDeletion(routeId: number, request: Record<string, unknown>) {
   const byId = new Map(details.segments.map(s => [s.id, s]))
   const paths = variants.map(variant => {
     const chain = variant.segmentIds.map(id => byId.get(id)!)
-    return { variant, chain, steps: variantSteps(chain) }
+    return { variant, chain, steps: variantSteps(chain, variant.reversedSegmentIds) }
   })
   const crosses = (steps: ReturnType<typeof variantSteps>, i: number) =>
     i > 0 && steps[i - 1].end === node.id && steps[i].start === node.id
@@ -74,9 +74,11 @@ function planDeletion(routeId: number, request: Record<string, unknown>) {
   const remainingIds = new Set<number>()
   const groups = paths.map(({ variant, chain, steps }) => {
     const parts: (number | typeof JOINED)[][] = [[]]
+    let reverseJoin = false
     for (let i = 0; i < chain.length; i++) {
       if (joined && i + 1 < steps.length && crosses(steps, i + 1) &&
           pair.some(s => s.id === chain[i].id) && pair.some(s => s.id === chain[i + 1].id)) {
+        reverseJoin = steps[i].start !== joined.input.startNodeId
         parts.at(-1)!.push(JOINED)
         i++
       } else {
@@ -87,7 +89,7 @@ function planDeletion(routeId: number, request: Record<string, unknown>) {
     const keep = parts.filter(part => !(parts.length > 1 && trunk && trunk.variant.id !== variant.id &&
       part.every(id => id !== JOINED && trunk.variant.segmentIds.includes(id))))
     for (const part of keep) for (const id of part) if (id !== JOINED) remainingIds.add(id)
-    return { variant, parts: keep }
+    return { variant, parts: keep, reverseJoin }
   })
   const changes = segments.map(segment => {
     const trimmed = trimAtNode(segment, node.id)
@@ -131,9 +133,11 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
     for (const surface of segment.surfaces) deleteSurface(surface.id)
     copySurfaces(segment, segment.id, from, to)
   }
-  for (const { variant, parts } of groups) {
+  for (const { variant, parts, reverseJoin } of groups) {
     const lines = parts.map(part => part.map(id => id === JOINED ? joinedId! : id).filter(id => !removed.has(id))).filter(part => part.length)
-    saveVariantParts(variant, lines)
+    const reversed = [...variant.reversedSegmentIds]
+    if (reverseJoin && joinedId !== undefined) reversed.push(joinedId)
+    saveVariantParts(variant, lines, reversed)
   }
   const used = new Set(getRouteDetails(routeId).segments.flatMap(s => [s.startNodeId, s.endNodeId]))
   for (const id of touchedNodes) if (!used.has(id)) deleteNode(id)

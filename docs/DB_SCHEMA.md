@@ -159,6 +159,7 @@ WHERE status = 'approved'` гарантирует «один утверждён�
 | `variant_id` | INTEGER FK → `variant.id` CASCADE | часть PK |
 | `segment_id` | INTEGER FK → `segment.id` CASCADE | часть PK |
 | `position` | INTEGER | порядок от 0 |
+| `reversed` | INTEGER | направление обхода при неоднозначных концах, 1 — от конца участка к началу |
 
 `PRIMARY KEY (variant_id, segment_id)`, `UNIQUE (variant_id, position)` — участок
 входит в вариант один раз, позиции уникальны.

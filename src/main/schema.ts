@@ -172,7 +172,8 @@ const MIGRATIONS: readonly string[] = [
   `
   UPDATE segment SET state = 'not_snapped', osm_way_id = NULL, osm_way_parts = NULL
   WHERE do_not_snap = 1 AND state = 'snap_outdated';
-  `
+  `,
+  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`
 ]
 
 /** Применяет неприменённые миграции. Безопасно вызывать при каждом запуске. */

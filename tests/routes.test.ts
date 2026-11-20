@@ -1,8 +1,8 @@
-import { testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
+import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
-import { testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
+import { testReversedPartAfterCut, testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -147,7 +147,8 @@ function testFirstLine(): void {
   const segment = saved.segments[0]
   assert.deepEqual(saved.variants[0].segmentIds, [segment.id])
   assert.deepEqual(segment.geometry.coordinates, points)
-  assert.equal(segment.doNotSnap, true)
+  assert.equal(saved.route.doNotSnap, true)
+  assert.equal(segment.doNotSnap, false)
   assert.ok(segment.lengthM > 0)
   assert.deepEqual(saved.nodes.map(node => [node.lng, node.lat]), [points[0], points[2]])
   assert.deepEqual([segment.startNodeId, segment.endNodeId], saved.nodes.map(node => node.id))
@@ -230,6 +231,8 @@ async function run(): Promise<void> {
   assert.ok(midpoint && Math.abs(midpoint[0] - 0.008) < 1e-8 && midpoint[1] === 0)
   assert.deepEqual(polylineMidpoint([[0, 0], [0.01, 0]]), [0.005, 0])
   await withTestDatabase(testMagneticDrawing)
+  await withTestDatabase(testRingSnap)
+  await withTestDatabase(testRouteSnapFlag)
   await withTestDatabase(testJoinedTrailSnap)
   await withTestDatabase(testSnapAroundCorner)
   await withTestDatabase(testSnapEndpoints)
@@ -245,6 +248,7 @@ async function run(): Promise<void> {
   console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
   await withTestDatabase(testBranchFromLineAndApprovedMove)
   console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
+  await withTestDatabase(testReversedPartAfterCut)
   await withTestDatabase(testCutAndReconnect)
   await withTestDatabase(testDeleteFormerFinish)
   await withTestDatabase(testDirectEdits)

@@ -9,7 +9,7 @@ import {
   type RouteTrack
 } from '@shared/ipc'
 import type { LineString, Route, Segment } from '@shared/model'
-import { getRoute, getSegment, listRoutes, listSegmentsByRoute, listVariantSegments, listVariantsByRoute } from './repository'
+import { getRoute, getSegment, listRoutes, listSegmentsByRoute, listVariantSegments, reversedSegmentIds, listVariantsByRoute } from './repository'
 import { handleProtected } from './auth/guard'
 import { exportContent, exportVariants } from './variantExport'
 import { variantLines } from '@shared/variantPath'
@@ -138,11 +138,11 @@ function getRouteGeometry(routeId: number): RouteGeometry {
   const variants = listVariantsByRoute(routeId)
   const variant = variants.find(item => item.status === 'approved') ?? variants[0]
   if (variant !== undefined) {
-    const segmentIds = listVariantSegments(variant.id).map(link => link.segmentId)
-    const segments = segmentIds
-      .map(id => getSegment(id))
+    const links = listVariantSegments(variant.id)
+    const segments = links
+      .map(link => getSegment(link.segmentId))
       .filter((item): item is Segment => item !== undefined)
-    return { variantName: variant.name || `Вариант ${variantLetter(variants.indexOf(variant))}`, lines: variantLines(segments) }
+    return { variantName: variant.name || `Вариант ${variantLetter(variants.indexOf(variant))}`, lines: variantLines(segments, reversedSegmentIds(links)) }
   }
   return { variantName: null, lines: variantLines(listSegmentsByRoute(routeId)) }
 }

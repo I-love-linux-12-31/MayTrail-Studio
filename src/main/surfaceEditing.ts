@@ -2,9 +2,8 @@ import { confirmVariantEdit } from './variantEdit'
 import { SURFACES, type Segment, type SegmentSurface, type Variant } from '@shared/model'
 import { fillOsmSurfaces } from './osm/segmentBindings'
 import { segmentLengthM } from './routeOverview'
-import { variantSteps } from '@shared/variantPath'
 import {
-  createSurface, deleteSurface, getOsmSurface, getSegment, listSurfacesBySegment, listVariantSegments, updateSurface
+  createSurface, deleteSurface, getOsmSurface, listSurfacesBySegment, listVariantSegments, updateSurface
 } from './repository'
 
 /** Границы интервалов сохраняют свою долю длины при изменении формы участка. */
@@ -39,9 +38,8 @@ export function editSurface(segment: Segment, owners: Variant[], active: Variant
     from = range[0]
     to = range[1]
     if (active) {
-      const path = listVariantSegments(active.id).map(link => getSegment(link.segmentId)!)
-      const index = path.findIndex(s => s.id === segment.id)
-      if (variantSteps(path)[index].reverse) [from, to] = [length - to, length - from]
+      const link = listVariantSegments(active.id).find(link => link.segmentId === segment.id)
+      if (link?.reversed) [from, to] = [length - to, length - from]
     }
   }
   if (from < 0 || to > length || from >= to) throw new Error('Границы должны находиться внутри участка, начало — раньше конца')

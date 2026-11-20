@@ -1,23 +1,26 @@
 import type { RouteDetails } from './ipc'
 import type { LineString, Segment } from './model'
 
-type Ends = Pick<Segment, 'startNodeId' | 'endNodeId'>
+type Ends = Pick<Segment, 'id' | 'startNodeId' | 'endNodeId'>
 
-function reversedAt(segments: readonly Ends[], index: number, previous?: number): boolean {
+function reversedAt(segments: readonly Ends[], index: number, previous: number | undefined, fallback: boolean): boolean {
   const { startNodeId, endNodeId } = segments[index]
-  if (startNodeId === previous || startNodeId === endNodeId) return false
+  if (startNodeId === endNodeId) return fallback
+  if (startNodeId === previous) return false
   if (endNodeId === previous) return true
   const next = segments[index + 1]
-  if (!next) return false
+  if (!next) return fallback
   const connects = (id: number) => next.startNodeId === id || next.endNodeId === id
-  return connects(startNodeId) && !connects(endNodeId)
+  const startConnects = connects(startNodeId), endConnects = connects(endNodeId)
+  return startConnects === endConnects ? fallback : startConnects
 }
 
 /** Обе границы каждого участка в направлении обхода, в том числе после разрыва. */
-export function variantSteps(segments: readonly Ends[]) {
+export function variantSteps(segments: readonly Ends[], reversedIds: readonly number[] = []) {
+  const reversed = new Set(reversedIds)
   let previous: number | undefined
   return segments.map((segment, index) => {
-    const reverse = reversedAt(segments, index, previous)
+    const reverse = reversedAt(segments, index, previous, reversed.has(segment.id))
     const start = reverse ? segment.endNodeId : segment.startNodeId
     const end = reverse ? segment.startNodeId : segment.endNodeId
     const beginsPart = start !== previous
@@ -27,9 +30,9 @@ export function variantSteps(segments: readonly Ends[]) {
 }
 
 /** Разрыв в цепочке участков означает отдельную линию в том же треке. */
-export function variantLines(segments: readonly Segment[]): LineString[] {
+export function variantLines(segments: readonly Segment[], reversedIds: readonly number[] = []): LineString[] {
   const lines: LineString[] = []
-  const steps = variantSteps(segments)
+  const steps = variantSteps(segments, reversedIds)
   segments.forEach((segment, index) => {
     const { reverse, beginsPart } = steps[index]
     if (beginsPart) lines.push({ type: 'LineString', coordinates: [] })

@@ -57,14 +57,43 @@ function nearest(p: Position, line: Position[], scale: number): Projection {
   }
   return best
 }
+/** Расстояния вдоль кольца нужны, чтобы отличить проход через стык от смены направления. */
+function ringDistances(line: Position[]): number[] | undefined {
+  const first = line[0], last = line[line.length - 1]
+  if (line.length < 4 || first[0] !== last[0] || first[1] !== last[1]) return
+  const meters = [0]
+  for (let i = 1; i < line.length; i++) meters.push(meters[i - 1] + polylineLengthM([line[i - 1], line[i]]))
+  return meters
+}
+
+function unwrapRing(projections: (Projection | null)[], meters: number[]) {
+  const edges = meters.length - 1, half = meters[edges] / 2
+  let previous: number | undefined, lap = 0
+  for (const projection of projections) {
+    if (!projection) { previous = undefined; lap = 0; continue }
+    const edge = Math.min(Math.floor(projection.at), edges - 1)
+    const atM = meters[edge] + (meters[edge + 1] - meters[edge]) * (projection.at - edge)
+    if (previous !== undefined) {
+      if (atM - previous > half) lap--
+      if (previous - atM > half) lap++
+    }
+    projection.at += lap * edges
+    previous = atM
+  }
+}
+
 function cut(line: Position[], from: Projection, to: Projection): Position[] {
   if (from.at > to.at) return cut(line, to, from).reverse()
-  return [from.point, ...line.slice(Math.floor(from.at) + 1, Math.ceil(to.at)), to.point]
+  const edges = line.length - 1
+  const path = [from.point]
+  for (let i = Math.floor(from.at) + 1; i < to.at; i++) path.push(line[((i % edges) + edges) % edges])
+  path.push(to.point)
+  return path
 }
 
 type LineMatch = Pick<SnapCandidate, 'deviationM' | 'points' | 'fromM' | 'toM' | 'lengthM' | 'partial' | 'startConnector' | 'endConnector'>
 
-interface FixedEnds { start: boolean; end: boolean; anchoredStart?: boolean; anchoredEnd?: boolean }
+interface FixedEnds { start: boolean; end: boolean }
 
 function matchLine(geometry: LineString, source: Sample[], coordinates: Position[], tolerance: number, scale: number, keepRemainder: boolean, fixed: FixedEnds) {
   const line = geometry.coordinates
@@ -73,6 +102,8 @@ function matchLine(geometry: LineString, source: Sample[], coordinates: Position
     x < box.minLng - tolerance / scale || x > box.maxLng + tolerance / scale ||
     y < box.minLat - tolerance / METERS_PER_DEGREE || y > box.maxLat + tolerance / METERS_PER_DEGREE
       ? null : nearest([x, y], line, scale))
+  const ring = ringDistances(line)
+  if (ring) unwrapRing(projections, ring)
   let best: { result: LineMatch; fromAt: number; toAt: number } | null = null
   let first = 0
   while (first < source.length) {
@@ -107,8 +138,8 @@ function matchLine(geometry: LineString, source: Sample[], coordinates: Position
           if (deviation > tolerance) break
         }
         if (deviation <= tolerance && (!best || span > best.result.toM - best.result.fromM)) {
-          const anchoredStart = first === 0 && fixed.anchoredStart
-          const anchoredEnd = last === source.length - 1 && fixed.anchoredEnd
+          const anchoredStart = first === 0 && fixed.start
+          const anchoredEnd = last === source.length - 1 && fixed.end
           // Координаты одной и той же точки после проекции могут различаться округлением.
           const startConnector = anchoredStart && projections[first]!.distance > 0.05
           const endConnector = anchoredEnd && projections[last]!.distance > 0.05
@@ -116,7 +147,7 @@ function matchLine(geometry: LineString, source: Sample[], coordinates: Position
           if (anchoredEnd && !endConnector) path[path.length - 1] = end.point
           const aligned = keepRemainder
             ? [...coordinates.slice(0, start.edge), start.point, ...path, end.point, ...coordinates.slice(end.edge)]
-            : [...(first === 0 && fixed.start && !anchoredStart ? [start.point] : []), ...path, ...(last === source.length - 1 && fixed.end && !anchoredEnd ? [end.point] : [])]
+            : path
           const points = aligned.filter((p, i, all) =>
             i === 0 || p[0] !== all[i - 1][0] || p[1] !== all[i - 1][1])
           const connectorLength = (startConnector ? polylineLengthM([start.point, points[0]]) : 0) +
@@ -148,18 +179,16 @@ export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
   const tolerance = getSettings().snapToleranceM
   const details = getRouteDetails(segment.routeId)
   const lockedSegments = new Set(details.variants.filter(v => v.status === 'archived' || (v.status === 'approved' && !v.segmentIds.includes(segmentId))).flatMap(v => v.segmentIds))
-  const pinned = snappedNodeIds(details.segments, segment.id)
+  const lockedNodes = snappedNodeIds(details.segments, segment.id)
   for (const s of details.segments) {
-    if (s.doNotSnap) { pinned.add(s.startNodeId); pinned.add(s.endNodeId) }
-  }
-  const lockedNodes = new Set(pinned)
-  for (const s of details.segments) {
-    if (lockedSegments.has(s.id)) { lockedNodes.add(s.startNodeId); lockedNodes.add(s.endNodeId) }
+    if (s.doNotSnap || lockedSegments.has(s.id)) {
+      lockedNodes.add(s.startNodeId)
+      lockedNodes.add(s.endNodeId)
+    }
   }
   const loop = segment.startNodeId === segment.endNodeId
   const { bounds, match, matchWithRange, samplePoints } = lineMatcher(segment.geometry, tolerance, false, {
-    start: loop || lockedNodes.has(segment.startNodeId), end: loop || lockedNodes.has(segment.endNodeId),
-    anchoredStart: pinned.has(segment.startNodeId), anchoredEnd: pinned.has(segment.endNodeId)
+    start: loop || lockedNodes.has(segment.startNodeId), end: loop || lockedNodes.has(segment.endNodeId)
   })
   const ways = listOsmWaysInBounds(bounds)
   const candidates = new Map<string, SnapCandidate>()
@@ -172,15 +201,23 @@ export function findSnap(segmentId: number, osmId?: string): SnapCandidate[] {
     const hit = matchWithRange(geometry)
     if (!hit) return false
     const { fromAt, toAt, result } = hit
-    const used = pieces.filter(p => p.from < Math.max(fromAt, toAt) && p.to > Math.min(fromAt, toAt))
+    const low = Math.min(fromAt, toAt), high = Math.max(fromAt, toAt)
+    const edges = geometry.coordinates.length - 1
+    // При переходе через стык кольца диапазон включает части с двух его сторон.
+    const used: typeof pieces = []
+    for (let lap = Math.floor(low / edges); lap < Math.ceil(high / edges); lap++) {
+      const offset = lap * edges
+      used.push(...pieces.filter(piece => piece.from + offset < high && piece.to + offset > low))
+    }
     if (used.length < 2) return false
-    const wayGeometry: LineString = { type: 'LineString', coordinates: geometry.coordinates.slice(used[0].from, used[used.length - 1].to + 1) }
+    const wayGeometry: LineString = { type: 'LineString', coordinates: used.flatMap((piece, i) =>
+      geometry.coordinates.slice(piece.from + (i ? 1 : 0), piece.to + 1)) }
     const reverse = fromAt > toAt
     if (reverse) used.reverse()
     let index = 0
     const parts: NonNullable<SnapCandidate['parts']> = []
-    for (const piece of used) {
-      if (piece === used[used.length - 1]) index = result.points.length - 1
+    for (const [pieceIndex, piece] of used.entries()) {
+      if (pieceIndex === used.length - 1) index = result.points.length - 1
       else {
         const boundary = geometry.coordinates[reverse ? piece.from : piece.to]
         index++

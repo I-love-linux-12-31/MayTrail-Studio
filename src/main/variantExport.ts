@@ -33,7 +33,7 @@ export async function exportVariants(input: unknown): Promise<string[]> {
     const variant = variants[index]
     const letter = variantLetter(index)
     const title = variant.name || `Вариант ${letter}`
-    const lines = variantLines(variant.segmentIds.map(key => byId.get(key)!))
+    const lines = variantLines(variant.segmentIds.map(key => byId.get(key)!), variant.reversedSegmentIds)
     if (!lines.length) throw new Error(`Вариант ${letter} не содержит линии для экспорта`)
     return [...new Set(formats)].map(format => ({
       path: join(folder, exportFileName(route, letter, title, format)), title, lines, format

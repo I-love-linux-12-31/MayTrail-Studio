@@ -3,7 +3,7 @@ import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
 import {
   approveVariant, listVariantsByRoute, polylineLengthM, createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
-  getRoute, getVariant, listVariantSegments, setVariantSegments, updateRoute, updateVariant
+  getRoute, getVariant, listVariantSegments, reversedSegmentIds, setVariantSegments, updateRoute, updateVariant
 } from './repository'
 
 function readName(value: unknown): string {
@@ -26,17 +26,17 @@ export function copyRouteContents(sourceId: unknown, routeId: number): void {
   }
   for (const variant of source.variants) {
     const copy = createVariant({ routeId, name: variant.name })
-    setVariantSegments(copy.id, variant.segmentIds.map(id => segments.get(id)!))
+    setVariantSegments(copy.id, variant.segmentIds.map(id => segments.get(id)!), variant.reversedSegmentIds.map(id => segments.get(id)!))
   }
 }
 
-export function startFromArchive(sourceId: unknown, routeId: number, doNotSnap: boolean): void {
+export function startFromArchive(sourceId: unknown, routeId: number): void {
   if (typeof sourceId !== 'number') throw new Error('Выберите архивный трек')
   const source = getRouteDetails(sourceId)
   if (!source.route.isArchive) throw new Error('Выберите трек из архива')
   const variant = source.variants.find(v => v.status === 'approved') ?? source.variants[0]
   const segments = new Map(source.segments.map(s => [s.id, s]))
-  const lines = variantLines(variant ? variant.segmentIds.map(id => segments.get(id)!) : source.segments)
+  const lines = variantLines(variant ? variant.segmentIds.map(id => segments.get(id)!) : source.segments, variant?.reversedSegmentIds)
   if (!lines.length) throw new Error('У архивного трека нет линии')
   const copy = createVariant({ routeId })
   setVariantSegments(copy.id, lines.map(geometry => {
@@ -44,7 +44,7 @@ export function startFromArchive(sourceId: unknown, routeId: number, doNotSnap: 
     const last = geometry.coordinates[geometry.coordinates.length - 1]
     return createSegment({ routeId, startNodeId: createNode(routeId, first[1], first[0]).id,
       endNodeId: createNode(routeId, last[1], last[0]).id, geometry,
-      lengthM: polylineLengthM(geometry.coordinates), doNotSnap }).id
+      lengthM: polylineLengthM(geometry.coordinates) }).id
   }))
 }
 
@@ -85,7 +85,8 @@ export function manageVariant(routeId: number, req: Record<string, unknown>): vo
     case 'rename': updateVariant(id, { name: readName(req.name) }); return
     case 'duplicate': {
       const copy = createVariant({ routeId, name: variant.name ? `${variant.name} (копия)` : null })
-      setVariantSegments(copy.id, listVariantSegments(id).map(link => link.segmentId))
+      const links = listVariantSegments(id)
+      setVariantSegments(copy.id, links.map(link => link.segmentId), reversedSegmentIds(links))
       return
     }
     case 'archive':

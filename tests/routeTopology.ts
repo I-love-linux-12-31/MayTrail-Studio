@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { Position } from '../src/shared/model'
-import { variantSteps } from '../src/shared/variantPath'
+import { variantLines, variantSteps } from '../src/shared/variantPath'
 import { closeDatabase, openDatabase } from '../src/main/database'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { getRouteDetails } from '../src/main/routeOverview'
@@ -331,4 +331,33 @@ export function testCutAndReconnect() {
     points: [[nodes[2].lng, 56], [nodes[1].lng, 56]] })
   assert.equal(filled.variants.length, repaired.variants.length)
   assert.deepEqual(filled.variants.find(v => v.id === right.id)!.segmentIds, [all[0], filled.segments.at(-1)!.id, all[2]])
+}
+
+export function testReversedPartAfterCut() {
+  const routeId = createEmptyRoute({ name: 'Продление со старта', year: 2027, doNotSnap: false })
+  const [a, b, c, d]: Position[] = [0, 1, 2, 3].map(i => [60 + i / 1000, 56])
+  let route = drawRouteLine({ routeId, existingVariantCount: 0, points: [c, d] })
+  const variantId = route.variants[0].id
+  for (const points of [[c, b], [b, a]]) {
+    const node = route.nodes.find(n => n.lng === points[0][0])!
+    route = drawRouteLine({ routeId, existingVariantCount: 1, points,
+      branch: { variantId, nodeId: node.id, index: 0, extend: true } })
+  }
+  const middle = route.segments.find(s => s.id === route.variants[0].segmentIds[1])!
+  // У старой базы есть порядок участков, но отсутствует информация об обходе.
+  openDatabase().prepare('UPDATE variant_segment SET reversed = 0 WHERE variant_id = ?').run(variantId)
+  openRouteEditor(routeId)
+  const lines = (route: ReturnType<typeof getRouteDetails>) => route.variants.flatMap(v =>
+    variantLines(v.segmentIds.map(id => route.segments.find(s => s.id === id)!), v.reversedSegmentIds).map(l => l.coordinates))
+  const cut = editRouteSegment(routeId, { kind: 'deleteSegment', variantId, segmentId: middle.id, expected: middle.geometry.coordinates })
+  assert.deepEqual(lines(cut), [[a, b], [c, d]])
+  const undo = replayRouteEdit(routeId, 'undo', cut.history.undo)
+  assert.deepEqual(lines(undo), [[a, b, c, d]])
+  replayRouteEdit(routeId, 'redo', undo.history.redo)
+  closeDatabase()
+  assert.deepEqual(lines(openRouteEditor(routeId)), [[a, b], [c, d]])
+  const joined = drawRouteLine({ routeId, existingVariantCount: 2, points: [b, c],
+    branch: { variantId, nodeId: middle.endNodeId, index: 1, extend: true },
+    endNodeId: middle.startNodeId, endVariantId: cut.variants[1].id })
+  assert.deepEqual(lines(joined), [[a, b, c, d]])
 }
