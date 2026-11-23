@@ -1,6 +1,5 @@
 // Чтение маршрутов для экранов интерфейса: сводка для списка и архива по годам
-// (экран «Маршруты») и полная структура маршрута для редактора. Только чтение:
-// правка маршрутов в интерфейсе ещё не реализована.
+// (экран «Маршруты») и полная структура маршрута для редактора.
 
 import type { RouteDetails, RouteSummary, SegmentDetails, VariantSummary } from '@shared/ipc'
 import type { Route, Segment, SegmentSurface } from '@shared/model'
@@ -11,6 +10,7 @@ import {
   listSegmentsByRoute,
   listSurfacesByRoute,
   listVariantSegments,
+  reversedSegmentIds,
   listVariantsByRoute,
   polylineLengthM
 } from './repository'
@@ -38,10 +38,10 @@ export function getRouteDetails(routeId: number): RouteDetails {
     surfaces: surfacesBySegment.get(segment.id) ?? []
   }))
 
-  const variants = listVariantsByRoute(routeId).map(variant => ({
-    ...variant,
-    segmentIds: listVariantSegments(variant.id).map(link => link.segmentId)
-  }))
+  const variants = listVariantsByRoute(routeId).map(variant => {
+    const links = listVariantSegments(variant.id)
+    return { ...variant, segmentIds: links.map(link => link.segmentId), reversedSegmentIds: reversedSegmentIds(links) }
+  })
 
   return { route, nodes: listNodesByRoute(routeId), segments, variants }
 }
@@ -73,6 +73,6 @@ function summarizeRoute(route: Route): RouteSummary {
 }
 
 /** Длина участка: кэш из базы, а если его нет — по геометрии. */
-function segmentLengthM(segment: Segment): number {
+export function segmentLengthM(segment: Segment): number {
   return segment.lengthM ?? polylineLengthM(segment.geometry.coordinates)
 }

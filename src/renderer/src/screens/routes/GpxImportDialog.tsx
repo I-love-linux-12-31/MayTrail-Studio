@@ -1,32 +1,31 @@
 import { useState, type DragEvent } from 'react'
-import type { GpxFileReport, GpxImportReport, GpxPickedFile } from '@shared/ipc'
+import type { GpxDestination, GpxFileReport, GpxImportReport, GpxPickedFile } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout, Modal } from '../../components/ui'
 import { describeError, plural } from '../../lib/format'
 
-// Импорт GPX в архив (ФТ-09, макеты R3 и R4): файлы и годы, затем отчёт
-// импорта. Каждый трек и маршрут файла становится записью архива своего года.
-
 const MIN_YEAR = 1900
 const MAX_YEAR = 2100
 
 interface ImportFile extends GpxPickedFile {
+  destination: GpxDestination
   checked: boolean
   yearText: string
   /** Откуда подставлен год: из имени файла или пользователь ввёл сам. */
-  yearSource: 'name' | 'manual' | 'none'
+  yearSource: 'date' | 'name' | 'manual' | 'none'
 }
 
 interface GpxImportDialogProps {
-  /** imported — в базу что-то загружено, список нужно перечитать. */
+  defaultDestination: GpxDestination
+  onOpenEditor: (id: number) => void
+  onCompare: (id: number) => void
   onClose: (imported: boolean) => void
 }
 
-export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
-  const toasts = useToasts()
+export function GpxImportDialog({ defaultDestination, onClose, onCompare, onOpenEditor }: GpxImportDialogProps) {
   const [files, setFiles] = useState<ImportFile[]>([])
-  const [report, setReport] = useState<{ result: GpxImportReport; finishedAt: Date; years: Map<string, number> } | null>(
+  const [report, setReport] = useState<{ result: GpxImportReport; finishedAt: Date } | null>(
     null
   )
   const [busy, setBusy] = useState(false)
@@ -39,40 +38,39 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
       const added = picked
         .filter(file => !known.has(file.path))
         .map((file): ImportFile => {
-          const year = detectYear(file.name)
+          const year = file.trackYear ?? detectYear(file.name)
           return {
             ...file,
             checked: true,
+            destination: defaultDestination,
             yearText: year === null ? '' : String(year),
-            yearSource: year === null ? 'none' : 'name'
+            yearSource: file.trackYear !== null ? 'date' : year === null ? 'none' : 'name'
           }
         })
       return [...current, ...added]
     })
   }
 
-  async function pickFiles(): Promise<void> {
+  async function collect(pick: () => Promise<GpxPickedFile[] | null>): Promise<void> {
+    if (busy) return
     setError(null)
+    setBusy(true)
     try {
-      const picked = await window.maytrail.pickGpxFiles()
-      if (picked !== null) addFiles(picked)
+      const picked = await pick()
+      if (picked?.length) addFiles(picked)
+      else if (picked) setError('В выбранной папке нет файлов GPX')
     } catch (reason) {
       setError(describeError(reason))
+    } finally {
+      setBusy(false)
     }
   }
 
   function onDrop(event: DragEvent): void {
     event.preventDefault()
     setDragOver(false)
-    // Electron 22 добавляет к File путь на диске; папки и не-GPX пропускаем.
-    const dropped = Array.from(event.dataTransfer.files)
-      .map(file => ({ name: file.name, path: (file as File & { path?: string }).path ?? '' }))
-      .filter(file => file.path !== '' && /\.gpx$/i.test(file.name))
-    if (dropped.length === 0) {
-      toasts.show({ kind: 'warning', text: 'Перетащите файлы .gpx — папки пока не поддерживаются' })
-      return
-    }
-    addFiles(dropped)
+    const paths = Array.from(event.dataTransfer.files).map(file => (file as File & { path?: string }).path).filter((p): p is string => !!p)
+    if (paths.length) void collect(() => window.maytrail.inspectGpxPaths(paths))
   }
 
   function updateFile(path: string, patch: Partial<ImportFile>): void {
@@ -86,27 +84,33 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
     if (selected.length === 0 || missingYear.length > 0) return
     setBusy(true)
     setError(null)
-    // Основной процесс принимает один год на вызов — импортируем группами по году.
-    const byYear = new Map<number, string[]>()
+    const groups = new Map<string, { year: number; destination: GpxDestination; paths: string[] }>()
     for (const file of selected) {
       const year = parseYear(file.yearText)!
-      byYear.set(year, [...(byYear.get(year) ?? []), file.path])
+      const key = `${year}-${file.destination}`
+      const group = groups.get(key)
+      if (group) group.paths.push(file.path)
+      else groups.set(key, { year, destination: file.destination, paths: [file.path] })
     }
     const merged: GpxImportReport = { files: [], importedRoutes: 0, skippedRoutes: 0 }
-    const years = new Map<string, number>()
     try {
-      for (const [year, paths] of byYear) {
-        const part = await window.maytrail.importGpxFiles(paths, year)
+      for (const { paths, year, destination } of groups.values()) {
+        const part = await window.maytrail.importGpxFiles(paths, year, destination)
         merged.files.push(...part.files)
         merged.importedRoutes += part.importedRoutes
         merged.skippedRoutes += part.skippedRoutes
-        for (const file of part.files) years.set(file.fileName, year)
       }
-      setReport({ result: merged, finishedAt: new Date(), years })
+      const [file] = merged.files
+      if (merged.files.length === 1 && file.destination === 'work' && file.routes.length === 1 &&
+          file.routes[0].routeId !== null && file.waypointCount === 0 && !file.error) {
+        onOpenEditor(file.routes[0].routeId)
+        return
+      }
+      setReport({ result: merged, finishedAt: new Date() })
     } catch (reason) {
       setError(describeError(reason))
       // Часть групп могла загрузиться до ошибки — покажем то, что есть.
-      if (merged.files.length > 0) setReport({ result: merged, finishedAt: new Date(), years })
+      if (merged.files.length > 0) setReport({ result: merged, finishedAt: new Date() })
     } finally {
       setBusy(false)
     }
@@ -117,7 +121,8 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
       <ImportReport
         report={report.result}
         finishedAt={report.finishedAt}
-        years={report.years}
+        onCompare={onCompare}
+        onOpenEditor={onOpenEditor}
         error={error}
         onClose={() => onClose(report.result.importedRoutes > 0)}
       />
@@ -127,7 +132,7 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
   return (
     <Modal
       title="Импорт GPX"
-      description="Треки и маршруты (trk, rte). Файл с несколькими маршрутами даст несколько записей архива."
+      description="Каждый трек или маршрут GPX будет сохранён отдельно. Для каждого файла выберите «В архив» или «В работу»."
       onClose={() => onClose(false)}
       dismissible={!busy}
       width={624}
@@ -168,10 +173,13 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
         <Icon name="fileUp" size={18} className="muted" />
         <div className="dropzone__text">
           <div className="dropzone__title">Перетащите файлы .gpx сюда</div>
-          <div className="dropzone__hint">или выберите их на диске — можно несколько сразу</div>
+          <div className="dropzone__hint">или выберите их на диске — можно выбрать несколько файлов или папку с подпапками</div>
         </div>
-        <Button small icon="folderOpen" onClick={() => void pickFiles()} disabled={busy}>
-          Выбрать…
+        <Button small icon="folderOpen" onClick={() => void collect(() => window.maytrail.pickGpxFiles())} disabled={busy}>
+          Файлы…
+        </Button>
+        <Button small icon="folderOpen" onClick={() => void collect(() => window.maytrail.pickGpxFiles(true))} disabled={busy}>
+          Папка…
         </Button>
       </div>
 
@@ -181,7 +189,7 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
             <span className="section-label">
               {files.length} {plural(files.length, 'файл', 'файла', 'файлов')}
             </span>
-            <span className="muted">Год по умолчанию — из имени файла</span>
+            <span className="muted">Год из даты трека, затем из имени файла</span>
           </div>
           <div className="import-list">
             {files.map(file => {
@@ -202,7 +210,7 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
                     </div>
                   </div>
                   <span className={`import-file__source${file.yearSource === 'none' ? ' text-warn' : ''}`}>
-                    {file.yearSource === 'name' ? 'из имени' : file.yearSource === 'manual' ? 'вручную' : 'нет года'}
+                    {file.yearSource === 'date' ? 'из даты' : file.yearSource === 'name' ? 'из имени' : file.yearSource === 'manual' ? 'вручную' : 'нет года'}
                   </span>
                   <input
                     className={`input import-file__year${yearInvalid ? ' input--error' : ''}`}
@@ -217,8 +225,15 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
                       })
                     }
                   />
-                  <select className="select import-file__target" aria-label="Куда импортировать" disabled>
-                    <option>В архив</option>
+                  <select
+                    className="select import-file__target"
+                    aria-label={`Куда импортировать ${file.name}`}
+                    value={file.destination}
+                    disabled={busy || !file.checked}
+                    onChange={event => updateFile(file.path, { destination: event.target.value as GpxDestination })}
+                  >
+                    <option value="archive">В архив</option>
+                    <option value="work">В работу</option>
                   </select>
                 </div>
               )
@@ -238,15 +253,16 @@ export function GpxImportDialog({ onClose }: GpxImportDialogProps) {
 }
 
 interface ImportReportProps {
+  onOpenEditor: (id: number) => void
   report: GpxImportReport
   finishedAt: Date
-  years: Map<string, number>
+  onCompare: (id: number) => void
   error: string | null
   onClose: () => void
 }
 
 /** R4 · Отчёт импорта: что загружено, что пропущено и почему (5.2 ТЗ). */
-function ImportReport({ report, finishedAt, years, error, onClose }: ImportReportProps) {
+function ImportReport({ report, finishedAt, onCompare, onOpenEditor, error, onClose }: ImportReportProps) {
   const toasts = useToasts()
   const points = report.files
     .flatMap(file => file.routes)
@@ -254,6 +270,26 @@ function ImportReport({ report, finishedAt, years, error, onClose }: ImportRepor
     .reduce((sum, route) => sum + route.pointCount, 0)
   const skipped = report.skippedRoutes + report.files.filter(file => file.error !== null).length
   const waypoints = report.files.reduce((sum, file) => sum + file.waypointCount, 0)
+  const imported = report.files.flatMap(file => file.routes
+    .filter(route => route.imported && route.routeId !== null)
+    .map(route => ({ ...route, destination: file.destination })))
+  const first = imported.find(route => route.destination === 'work') ?? imported[0]
+  const [trackId, setTrackId] = useState(first?.routeId ?? null)
+  const selected = imported.find(route => route.routeId === trackId)
+  const archiveOnly = report.files.every(file => file.destination === 'archive')
+  async function saveReport(): Promise<void> {
+    const lines = [`Отчёт импорта GPX · ${finishedAt.toLocaleString('ru-RU')}`, `Загружено: ${report.importedRoutes}, пропущено: ${skipped}, точек: ${points}`]
+    for (const file of report.files) {
+      lines.push('', `${file.fileName} · ${file.year} · ${destinationLabel(file.destination)}`)
+      if (file.error) lines.push(file.error)
+      for (const r of file.routes) lines.push(`${r.name} · ${r.imported ? 'загружен' : 'пропущен'} · точек: ${r.pointCount}${r.error ? ' · ' + r.error : ''}`)
+      if (file.waypointCount) lines.push(`Пропущено путевых точек: ${file.waypointCount}`)
+    }
+    if (error) lines.push(error)
+    try {
+      if (await window.maytrail.saveGpxReport(lines.join('\n'))) toasts.show({ kind: 'success', text: 'Отчёт сохранён' })
+    } catch (reason) { toasts.show({ kind: 'error', text: describeError(reason) }) }
+  }
   const when = finishedAt.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
   return (
@@ -264,9 +300,12 @@ function ImportReport({ report, finishedAt, years, error, onClose }: ImportRepor
       width={624}
       footer={
         <>
-          <Button variant="ghost" icon="download" onClick={() => toasts.notImplemented('Сохранить отчёт')}>
+          <Button variant="ghost" icon="download" onClick={() => void saveReport()}>
             Сохранить отчёт…
           </Button>
+          {selected && trackId !== null && (selected.destination === 'work'
+            ? <Button onClick={() => onOpenEditor(trackId)}>Открыть в редакторе</Button>
+            : <Button onClick={() => onCompare(trackId)}>Открыть в сравнении</Button>)}
           <Button variant="primary" onClick={onClose}>
             Готово
           </Button>
@@ -279,7 +318,7 @@ function ImportReport({ report, finishedAt, years, error, onClose }: ImportRepor
             <Icon name="checkCircle" size={16} className="text-success" />
             {report.importedRoutes}
           </div>
-          <div className="stat-card__label">загружено в архив</div>
+          <div className="stat-card__label">{archiveOnly ? 'загружено в архив' : 'загружено маршрутов'}</div>
         </div>
         <div className="stat-card">
           <div className="stat-card__value">
@@ -299,13 +338,18 @@ function ImportReport({ report, finishedAt, years, error, onClose }: ImportRepor
 
       <div className="report-list">
         {report.files.map((file, index) => (
-          <ReportRow key={`${file.fileName}-${index}`} file={file} year={years.get(file.fileName)} />
+          <ReportRow key={`${file.fileName}-${index}`} file={file} />
         ))}
       </div>
 
+      {imported.length > 1 && <label className="field">{archiveOnly ? 'Трек для сравнения' : 'Открыть маршрут'}
+        <select className="select" value={trackId ?? ''} onChange={e => setTrackId(Number(e.target.value))}>
+          {imported.map(r => <option key={r.routeId} value={r.routeId!}>{r.year} · {r.name}{!archiveOnly && ` · ${destinationLabel(r.destination)}`}</option>)}
+        </select>
+      </label>}
       {waypoints > 0 && (
         <Callout>
-          Путевых точек (КП, старт, финиш) не импортировано: {waypoints}. В архиве хранятся только треки и маршруты.
+          Путевых точек (КП, старт, финиш) не импортировано: {waypoints}. Импортируются только треки и маршруты.
         </Callout>
       )}
       {error !== null && <Callout kind="danger">Импорт прерван: {error}</Callout>}
@@ -313,7 +357,11 @@ function ImportReport({ report, finishedAt, years, error, onClose }: ImportRepor
   )
 }
 
-function ReportRow({ file, year }: { file: GpxFileReport; year: number | undefined }) {
+function destinationLabel(destination: GpxDestination): string {
+  return destination === 'work' ? 'В работу' : 'В архив'
+}
+
+function ReportRow({ file }: { file: GpxFileReport }) {
   const imported = file.routes.filter(route => route.imported)
   const failedRoutes = file.routes.filter(route => !route.imported)
   const ok = file.error === null && imported.length > 0
@@ -329,7 +377,7 @@ function ReportRow({ file, year }: { file: GpxFileReport; year: number | undefin
       </div>
       <div className="report-row__meta">
         {ok
-          ? `${imported.length} ${plural(imported.length, 'запись', 'записи', 'записей')}${year !== undefined ? ` · ${year}` : ''}`
+          ? `${imported.length} ${plural(imported.length, 'запись', 'записи', 'записей')} · ${file.year} · ${destinationLabel(file.destination)}`
           : 'пропущен'}
       </div>
     </div>

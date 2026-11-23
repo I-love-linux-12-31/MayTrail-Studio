@@ -150,10 +150,10 @@ export function Modal({
 
   useEffect(() => {
     const dialog = dialogRef.current
-    // Фокус в окно: первое поле ввода, иначе само окно — чтобы Esc и Tab
-    // работали сразу.
+    // Фокусируем поле ввода или действие, назначенное в окне по умолчанию.
     const field = dialog?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea')
-    ;(field ?? dialog)?.focus()
+    const initial = field ?? dialog?.querySelector<HTMLElement>('[data-initial-focus]:not([disabled])') ?? dialog
+    initial?.focus()
   }, [])
 
   useEffect(() => {

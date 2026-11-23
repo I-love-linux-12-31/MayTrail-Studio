@@ -1,9 +1,10 @@
-import type { MouseEvent } from 'react'
-import { SURFACES, type SegmentState } from '@shared/model'
+import { useEffect, useCallback, useRef, type MouseEvent } from 'react'
+import { SURFACES, type LineString, type SegmentState } from '@shared/model'
 import type { RouteDetails } from '@shared/ipc'
 import { Icon, type IconName } from '../../components/Icon'
-import type { VariantLayer } from '../../components/MapLayers'
+import { fitToLines, type VariantLayer } from '../../components/MapLayers'
 import { Button, EmptyState, IconButton, LineSwatch, StatusPill } from '../../components/ui'
+import { useMap } from '../../components/MapView'
 import { formatDuration, formatKm, formatUpdatedAt } from '../../lib/format'
 import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '../../lib/routeStats'
 
@@ -11,15 +12,17 @@ import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '../../lib/r
 // варианта, итог по длине и времени.
 
 interface EditorSidebarProps {
+  focusGeometry: LineString | null
   details: RouteDetails | null
   variants: VariantLayer[]
   active: VariantStats | null
-  selectedSegmentId: number | null
+  selectedSegmentIds: ReadonlySet<number>
   online: boolean
   onBack: () => void
   onRouteMenu: (element: HTMLElement) => void
   onAddVariant: () => void
   onActivateVariant: (variantId: number) => void
+  onDeleteVariant: (variantId: number) => void
   onToggleVariant: (variantId: number) => void
   onVariantMenu: (variantId: number, x: number, y: number) => void
   onSelectSegment: (segmentId: number) => void
@@ -35,7 +38,34 @@ const STATE_ICON: Record<SegmentState, { icon: IconName; title: string; tone: st
 }
 
 export function EditorSidebar(props: EditorSidebarProps) {
-  const { details, variants, active, selectedSegmentId, online } = props
+  const { details, variants, active, selectedSegmentIds, online } = props
+
+  const { map, isCurrent } = useMap()
+
+  const focusLines = useCallback((lines: LineString[]): void => {
+    if (!isCurrent(map) || !lines.length) return
+    const canvas = map.getContainer()
+    const view = canvas.parentElement
+    const bounds = canvas.getBoundingClientRect()
+    const left = view?.querySelector('.editor-sidebar')?.getBoundingClientRect()
+    const right = view?.querySelector('.side-panel, .layer-panel, .map-right-full')?.getBoundingClientRect()
+    const top = view?.querySelector('.map-top-center')?.getBoundingClientRect()
+    const bottom = view?.querySelector('.map-bottom-left')?.getBoundingClientRect()
+    const gap = 20
+    fitToLines(map, lines, {
+      paddingTopLeft: [(left ? left.right - bounds.left : 0) + gap, (top ? top.bottom - bounds.top : 0) + gap],
+      paddingBottomRight: [(right ? bounds.right - right.left : 0) + gap, (bottom ? bounds.bottom - bottom.top : 0) + gap],
+      animate: false
+    })
+  }, [map, isCurrent])
+
+  const lastFocus = useRef<LineString | null>(null)
+  useEffect(() => {
+    if (props.focusGeometry && props.focusGeometry !== lastFocus.current && isCurrent(map)) {
+      focusLines([props.focusGeometry])
+      lastFocus.current = props.focusGeometry
+    }
+  }, [props.focusGeometry, focusLines, isCurrent, map])
 
   return (
     <aside className="editor-sidebar floating">
@@ -75,12 +105,22 @@ export function EditorSidebar(props: EditorSidebarProps) {
             return (
               <div
                 key={variant.id}
+                data-variant-id={variant.id}
                 role="button"
                 tabIndex={0}
                 className={`variant-row${isActive ? ' variant-row--active' : ''}${layer.hidden ? ' variant-row--hidden' : ''}`}
+                title="Двойной щелчок — показать вариант целиком"
                 onClick={() => props.onActivateVariant(variant.id)}
+                onDoubleClick={() => focusLines(layer.stats.segments.map(item => item.segment.geometry))}
                 onKeyDown={event => {
+                  if (event.target !== event.currentTarget) return
                   if (event.key === 'Enter') props.onActivateVariant(variant.id)
+                  if ((event.key === 'Backspace' || event.key === 'Delete') &&
+                      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    if (!event.repeat) props.onDeleteVariant(variant.id)
+                  }
                 }}
                 onContextMenu={(event: MouseEvent) => {
                   event.preventDefault()
@@ -90,12 +130,19 @@ export function EditorSidebar(props: EditorSidebarProps) {
                 <LineSwatch color={layer.color} />
                 <span className="variant-row__letter">{layer.stats.letter}</span>
                 <span className="variant-row__name">{layer.stats.title}</span>
+                {layer.stats.outdatedCount > 0 && (
+                  <span className="text-warn" role="img" aria-label={`Устаревшая привязка у участков: ${layer.stats.outdatedCount}`}
+                    title={`Устаревшая привязка у участков: ${layer.stats.outdatedCount}`}>
+                    <Icon name="alertTriangle" size={14} />
+                  </span>
+                )}
                 <StatusPill status={variant.status} />
                 <span className="variant-row__length mono">{formatKm(layer.stats.lengthM)}</span>
                 <button
                   type="button"
                   className="variant-row__eye"
                   aria-label={layer.hidden ? 'Показать на карте' : 'Скрыть на карте'}
+                  onDoubleClick={event => event.stopPropagation()}
                   title={layer.hidden ? 'Показать на карте' : 'Скрыть на карте'}
                   onClick={event => {
                     event.stopPropagation()
@@ -120,8 +167,9 @@ export function EditorSidebar(props: EditorSidebarProps) {
               <SegmentRow
                 key={segment.segment.id}
                 segment={segment}
-                selected={segment.segment.id === selectedSegmentId}
+                selected={selectedSegmentIds.has(segment.segment.id)}
                 onSelect={() => props.onSelectSegment(segment.segment.id)}
+                onShowOnMap={() => focusLines([segment.segment.geometry])}
                 onMenu={(x, y) => props.onSegmentMenu(segment.segment.id, x, y)}
               />
             ))}
@@ -162,19 +210,25 @@ function SegmentRow({
   segment,
   selected,
   onSelect,
+  onShowOnMap,
   onMenu
 }: {
   segment: SegmentStats
   selected: boolean
   onSelect: () => void
+  onShowOnMap: () => void
   onMenu: (x: number, y: number) => void
 }) {
   const state = STATE_ICON[segment.segment.state]
   return (
     <button
       type="button"
+      id={`editor-segment-${segment.segment.id}`}
       className={`segment-row${selected ? ' segment-row--selected' : ''}`}
+      aria-pressed={selected}
+      title="Двойной щелчок — показать участок целиком"
       onClick={onSelect}
+      onDoubleClick={onShowOnMap}
       onContextMenu={event => {
         event.preventDefault()
         onMenu(event.clientX, event.clientY)
@@ -186,7 +240,7 @@ function SegmentRow({
       </span>
       <span className="segment-row__surface">{SURFACE_SHORT[segment.mainSurface]}</span>
       <span className="segment-row__length mono">{formatKm(segment.lengthM)}</span>
-      <span className={`segment-row__state ${state?.tone ?? ''}`} title={state?.title ?? 'Без привязки'}>
+      <span className={`segment-row__state ${state?.tone ?? ''}`} role="img" aria-label={state?.title ?? 'Без привязки'} title={state?.title ?? 'Без привязки'}>
         {state !== null ? <Icon name={state.icon} size={14} /> : <Icon name="unlink" size={14} className="faint" />}
       </span>
     </button>

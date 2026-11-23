@@ -16,6 +16,7 @@ interface SettingsRow {
   district_max_lat: number
   district_max_lng: number
   tile_cache_limit_mb: number
+  suggest_resnap: number
   auto_fallback_osm: number
   password_hash: string | null
   password_salt: string | null
@@ -35,6 +36,7 @@ const COLUMN_BY_FIELD: Record<SettingsField, string> = {
   districtMaxLat: 'district_max_lat',
   districtMaxLng: 'district_max_lng',
   tileCacheLimitMb: 'tile_cache_limit_mb',
+  suggestResnap: 'suggest_resnap',
   autoFallbackOsm: 'auto_fallback_osm',
   passwordHash: 'password_hash',
   passwordSalt: 'password_salt'
@@ -54,6 +56,7 @@ function mapSettings(row: SettingsRow): Settings {
     districtMaxLat: row.district_max_lat,
     districtMaxLng: row.district_max_lng,
     tileCacheLimitMb: row.tile_cache_limit_mb,
+    suggestResnap: row.suggest_resnap !== 0,
     autoFallbackOsm: row.auto_fallback_osm !== 0,
     passwordHash: row.password_hash,
     passwordSalt: row.password_salt

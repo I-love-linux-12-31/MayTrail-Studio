@@ -31,7 +31,7 @@ export function FitOnce({ lines }: { lines: LineString[] | null }) {
   useEffect(() => {
     if (doneRef.current || !isCurrent(map) || lines === null) return
     doneRef.current = true
-    fitToLines(map, lines)
+    fitToLines(map, lines, { animate: false })
   }, [map, lines, isCurrent])
 
   return null

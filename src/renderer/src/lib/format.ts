@@ -57,10 +57,7 @@ export function formatUpdatedAt(sqliteUtc: string): string {
   return date.toLocaleDateString('ru-RU')
 }
 
-/** Буква варианта по его порядку в маршруте: 0 → A, 1 → B… */
-export function variantLetter(index: number): string {
-  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1)
-}
+export { variantLetter } from '@shared/exportNames'
 
 /** Текст ошибки IPC без служебного префикса Electron. */
 export function describeError(reason: unknown): string {

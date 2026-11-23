@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { OsmDownloadPanel } from './OsmDownloadPanel'
 import { validateNewPassword } from '@shared/auth'
 import type { AppSettings, AppSettingsPatch, TileCacheStats } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
@@ -9,10 +10,6 @@ import { PASSWORD_HINT, authErrorText } from '../../lib/auth'
 import { describeError, formatBytes, formatSpeed } from '../../lib/format'
 import { setDarkMapPreference, setThemePreference, useViewPreferences, type ThemePreference } from '../../lib/theme'
 import { useWorkspace, type Screen, type SettingsSection } from '../workspace/WorkspaceContext'
-
-// Настройки (ФТ-12–ФТ-15; макеты S1–S4). Работают: скорости, допуски, лимит и
-// очистка кэша подложек, смена пароля, оформление. Данные OSM и резервная
-// копия — каркас по макету.
 
 const SECTIONS: { id: SettingsSection; title: string; icon: IconName }[] = [
   { id: 'speeds', title: 'Скорости движения', icon: 'gauge' },
@@ -97,7 +94,7 @@ export function SettingsScreen({ section, back }: SettingsScreenProps) {
             <>
               <SpeedsSection settings={settings} />
               <SnapSection settings={settings} />
-              <OsmSection settings={settings} />
+              <OsmDownloadPanel />
               <CacheSection settings={settings} />
               <PasswordSection />
               <BackupSection />
@@ -217,6 +214,8 @@ function SpeedsSection({ settings }: { settings: AppSettings }) {
 }
 
 function SnapSection({ settings }: { settings: AppSettings }) {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
   return (
     <SettingsSectionBlock id="snap" title="Привязка и выравнивание">
       <NumberSetting
@@ -233,32 +232,9 @@ function SnapSection({ settings }: { settings: AppSettings }) {
         unit="м"
         settings={settings}
       />
-      <SettingRow title="Предлагать перепривязку после сдвига узла" hint="Появится вместе с привязкой к тропам">
-        <Toggle checked label="Предлагать перепривязку после сдвига узла" disabled onChange={() => undefined} />
-      </SettingRow>
-    </SettingsSectionBlock>
-  )
-}
-
-function OsmSection({ settings }: { settings: AppSettings }) {
-  const toasts = useToasts()
-  const degrees = (value: number) => `${value.toLocaleString('ru-RU', { minimumFractionDigits: 2 })}°`
-  return (
-    <SettingsSectionBlock
-      id="osm"
-      title="Данные OpenStreetMap"
-      description="Дороги, тропы и покрытие для привязки и расчётов. Хранятся на компьютере — работают без интернета."
-    >
-      <SettingRow
-        title="Район"
-        hint={`${degrees(settings.districtMinLat)}–${degrees(settings.districtMaxLat)} с. ш. · ${degrees(settings.districtMinLng)}–${degrees(settings.districtMaxLng)} в. д. — Екатеринбург и окрестности`}
-      >
-        <Button onClick={() => toasts.notImplemented('Изменить район')}>Изменить…</Button>
-      </SettingRow>
-      <SettingRow title="Последнее обновление" hint="Данные ещё не загружались: привязка и покрытие недоступны, рисование и длины работают">
-        <Button icon="refresh" onClick={() => toasts.notImplemented('Загрузка данных OSM')}>
-          Обновить сейчас
-        </Button>
+      <SettingRow title="Предлагать перепривязку после сдвига узла">
+        <Toggle checked={settings.suggestResnap} label="Предлагать перепривязку после сдвига узла"
+          onChange={value => void workspace.saveSettings({ suggestResnap: value }).catch(e => toasts.show({ text: describeError(e) }))} />
       </SettingRow>
     </SettingsSectionBlock>
   )

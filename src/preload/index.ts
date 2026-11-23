@@ -4,6 +4,27 @@ import { IpcChannel, type MayTrailApi } from '@shared/ipc'
 // Preload работает в песочнице (sandbox: true): доступны только electron и
 // ограниченный набор модулей Node. Вся работа с диском и SQLite — в основном процессе.
 const api: MayTrailApi = {
+  osmLines: area => ipcRenderer.invoke(IpcChannel.OsmLines, area),
+  onOsmLinesChanged(callback) {
+    const listener = () => callback()
+    ipcRenderer.on(IpcChannel.OsmLinesChanged, listener)
+    return () => { ipcRenderer.removeListener(IpcChannel.OsmLinesChanged, listener) }
+  },
+  osmStatus: () => ipcRenderer.invoke(IpcChannel.OsmStatus),
+  downloadOsm: district => ipcRenderer.invoke(IpcChannel.OsmDownload, district),
+  stopOsm: () => ipcRenderer.invoke(IpcChannel.OsmStop),
+  async findSnap(id, requestId, progress) {
+    const listener = (_event: Electron.IpcRendererEvent, token: string, value: import('@shared/osm').SnapProgress) => {
+      if (token === requestId) progress?.(value)
+    }
+    if (progress) ipcRenderer.on(IpcChannel.OsmSearchProgress, listener)
+    try {
+      return await ipcRenderer.invoke(IpcChannel.OsmSearch, id, requestId)
+    } finally {
+      ipcRenderer.removeListener(IpcChannel.OsmSearchProgress, listener)
+    }
+  },
+  cancelSnap: token => ipcRenderer.invoke(IpcChannel.OsmSearchCancel, token),
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),
@@ -11,12 +32,30 @@ const api: MayTrailApi = {
   lock: () => ipcRenderer.invoke(IpcChannel.AuthLock),
   changePassword: (currentPassword, newPassword) =>
     ipcRenderer.invoke(IpcChannel.AuthChangePassword, { currentPassword, newPassword }),
-  pickGpxFiles: () => ipcRenderer.invoke(IpcChannel.GpxPickFiles),
-  importGpxFiles: (paths, year) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year }),
+  pickGpxFiles: folder => ipcRenderer.invoke(IpcChannel.GpxPickFiles, folder),
+  inspectGpxPaths: paths => ipcRenderer.invoke(IpcChannel.GpxInspect, paths),
+  saveGpxReport: text => ipcRenderer.invoke(IpcChannel.GpxSaveReport, text),
+  importGpxFiles: (paths, year, destination) => ipcRenderer.invoke(IpcChannel.GpxImportFiles, { paths, year, destination }),
+  openRouteEditor: routeId => ipcRenderer.invoke(IpcChannel.RoutesOpenEditor, { routeId }),
+  manageVariant: (routeId, variantId, action) => ipcRenderer.invoke(IpcChannel.RoutesVariant, { routeId, variantId, ...action }),
+  previewDeleteNode: (routeId, nodeId, from, variantId) => ipcRenderer.invoke(IpcChannel.RoutesPreviewDeleteNode, { routeId, nodeId, from, variantId }),
+  deleteRouteNode: (routeId, nodeId, from, variantId, version, confirmedVariantId) => ipcRenderer.invoke(IpcChannel.RoutesDeleteNode, { routeId, nodeId, from, variantId, version, confirmedVariantId }),
+  moveRouteNode: (routeId, nodeId, from, to, confirmedVariantId) => ipcRenderer.invoke(IpcChannel.RoutesMoveNode, { routeId, nodeId, from, to, confirmedVariantId }),
+  manageRoute: (routeId, action) => ipcRenderer.invoke(IpcChannel.RoutesManage, { routeId, ...action }),
+  editSegment: request => ipcRenderer.invoke(IpcChannel.RoutesEditSegment, request),
+  replayRouteEdit: (routeId, direction, id) => ipcRenderer.invoke(IpcChannel.RoutesHistory, { routeId, direction, id }),
+  createEmptyRoute: request => ipcRenderer.invoke(IpcChannel.RoutesCreate, request),
+  drawRouteLine: request => ipcRenderer.invoke(IpcChannel.RoutesDrawLine, request),
   listRoutes: () => ipcRenderer.invoke(IpcChannel.RoutesList),
   getRoutesOverview: () => ipcRenderer.invoke(IpcChannel.RoutesOverview),
   getRouteDetails: routeId => ipcRenderer.invoke(IpcChannel.RoutesDetails, { routeId }),
+  getArchiveTrack: routeId => ipcRenderer.invoke(IpcChannel.ArchiveTrack, { routeId }),
+  findArchiveMatch: (request, token) => ipcRenderer.invoke(IpcChannel.OsmSearch, request, token, 'archive'),
+  saveArchiveEdits: (routeId, version, edits) => ipcRenderer.invoke(IpcChannel.ArchiveSave, { routeId, version, edits }),
+  shiftArchiveTrack: (routeId, version, offset) => ipcRenderer.invoke(IpcChannel.ArchiveShift, { routeId, version, offset }),
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
+  pickExportFolder: () => ipcRenderer.invoke(IpcChannel.RoutesExportFolder),
+  exportVariants: request => ipcRenderer.invoke(IpcChannel.RoutesExportVariants, request),
   exportRoute: routeId => ipcRenderer.invoke(IpcChannel.RoutesExport, { routeId }),
   getTile: (layer, z, x, y) => ipcRenderer.invoke(IpcChannel.TilesGet, { layer, z, x, y }),
   getTileCacheStats: () => ipcRenderer.invoke(IpcChannel.TilesCacheStats),

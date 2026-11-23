@@ -155,7 +155,25 @@ const MIGRATIONS: readonly string[] = [
   DELETE FROM tile WHERE layer = 'yandex_map';
   ALTER TABLE settings ADD COLUMN auto_fallback_osm INTEGER NOT NULL DEFAULT 1;
   UPDATE settings SET tile_cache_limit_mb = 2048 WHERE tile_cache_limit_mb = 512;
+  `,
   `
+  ALTER TABLE osm_meta ADD COLUMN district TEXT;
+  ALTER TABLE settings ADD COLUMN suggest_resnap INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE segment ADD COLUMN osm_way_id TEXT;
+  CREATE TABLE osm_download_part (district TEXT NOT NULL, part INTEGER PRIMARY KEY, ways TEXT NOT NULL);
+  `,
+  `
+  ALTER TABLE osm_way ADD COLUMN for_editor INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE osm_editor_cell (cell TEXT PRIMARY KEY);
+  `,
+  `
+  ALTER TABLE segment ADD COLUMN osm_way_parts TEXT;
+  `,
+  `
+  UPDATE segment SET state = 'not_snapped', osm_way_id = NULL, osm_way_parts = NULL
+  WHERE do_not_snap = 1 AND state = 'snap_outdated';
+  `,
+  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`
 ]
 
 /** Применяет неприменённые миграции. Безопасно вызывать при каждом запуске. */

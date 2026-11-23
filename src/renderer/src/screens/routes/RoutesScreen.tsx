@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { RouteSummary } from '@shared/ipc'
+import { RenameRouteDialog } from '../../components/RenameRouteDialog'
+import { ActionDialog } from '../../components/ActionDialog'
+import type { Route } from '@shared/model'
 import { Icon } from '../../components/Icon'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
-import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Logo } from '../../components/ui'
 import { describeError, formatKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
 import { useWorkspace } from '../workspace/WorkspaceContext'
@@ -16,12 +18,14 @@ import { useRouteExport } from './useRouteExport'
 
 export function RoutesScreen() {
   const workspace = useWorkspace()
-  const toasts = useToasts()
   const exportRoute = useRouteExport()
   const menu = useMenu()
   const [summaries, setSummaries] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'new' | 'import' | null>(null)
+  const [dialog, setDialog] = useState<'new' | 'importWork' | 'importArchive' | null>(null)
+  const [yearTarget, setYearTarget] = useState<Route | null>(null)
+  const [source, setSource] = useState<Route>()
+  const [action, setAction] = useState<{ kind: 'rename'; route: Route } | { kind: 'archive' | 'delete'; route: Route } | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   const load = useCallback(() => {
@@ -44,18 +48,24 @@ export function RoutesScreen() {
     workspace.navigate({ name: 'editor', routeId })
   }
 
+  function compareArchive(archiveId: number): void {
+    const working = current.find(item => item.route.id === selectedId) ?? current[0]
+    workspace.navigate({ name: 'compare', archiveId, routeId: working?.route.id ?? null,
+      variantId: working?.variants.find(v => v.status === 'approved')?.id ?? null })
+  }
+
   function routeMenu(summary: RouteSummary): MenuEntry[] {
     const { route } = summary
     return [
       { label: 'Открыть', icon: 'arrowRight', shortcut: 'Enter', onSelect: () => openEditor(route.id) },
-      { label: 'Переименовать', icon: 'pencil', shortcut: 'F2', onSelect: () => toasts.notImplemented('Переименовать') },
-      { label: 'Дублировать', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => toasts.notImplemented('Дублировать') },
+      { label: 'Переименовать', icon: 'pencil', shortcut: 'F2', onSelect: () => setAction({ kind: 'rename', route }) },
+      { label: 'Дублировать', icon: 'copy', shortcut: 'Ctrl+D', onSelect: () => { setSource(route); setDialog('new') } },
       { label: 'Экспорт…', icon: 'download', onSelect: () => void exportRoute(route.id) },
       { kind: 'separator' },
       {
         label: 'Перенести в архив',
         icon: 'archive',
-        onSelect: () => toasts.notImplemented('Перенести в архив')
+        onSelect: () => setAction({ kind: 'archive', route })
       },
       { kind: 'separator' },
       {
@@ -63,16 +73,20 @@ export function RoutesScreen() {
         icon: 'trash',
         shortcut: 'Del',
         danger: true,
-        onSelect: () => toasts.notImplemented('Удалить маршрут')
+        onSelect: () => setAction({ kind: 'delete', route })
       }
     ]
   }
 
   function onRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, summary: RouteSummary): void {
     if (event.key === 'Enter') openEditor(summary.route.id)
-    else if (event.key === 'F2') toasts.notImplemented('Переименовать')
-    else if (event.key === 'Delete') toasts.notImplemented('Удалить маршрут')
-    else if (event.key === 'ContextMenu') menu.openBelow(event.currentTarget, routeMenu(summary))
+    else if (event.key === 'F2') setAction({ kind: 'rename', route: summary.route })
+    else if (event.key === 'Delete') setAction({ kind: 'delete', route: summary.route })
+    else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyD') {
+      event.preventDefault()
+      setSource(summary.route)
+      setDialog('new')
+    } else if (event.key === 'ContextMenu') menu.openBelow(event.currentTarget, routeMenu(summary))
   }
 
   function onRowContextMenu(event: MouseEvent, summary: RouteSummary): void {
@@ -86,10 +100,10 @@ export function RoutesScreen() {
       <header className="app-header">
         <Logo />
         <div className="app-header__spacer" />
-        <Button icon="fileUp" onClick={() => setDialog('import')}>
+        <Button icon="fileUp" onClick={() => setDialog('importWork')}>
           Импорт GPX
         </Button>
-        <Button variant="primary" icon="plus" onClick={() => setDialog('new')}>
+        <Button variant="primary" icon="plus" onClick={() => { setSource(undefined); setDialog('new') }}>
           Новый маршрут
         </Button>
         <IconButton icon="settings" label="Настройки" onClick={() => workspace.openSettings()} />
@@ -113,7 +127,7 @@ export function RoutesScreen() {
             <div className="routes-section">
               <EmptyState icon="route">
                 Маршрутов в работе пока нет. Создайте новый маршрут или загрузите треки прошлых лет в архив
-                через «Импорт GPX».
+                через «Импорт в архив».
               </EmptyState>
             </div>
           ) : (
@@ -166,16 +180,40 @@ export function RoutesScreen() {
 
         <ArchivePanel
           archive={summaries === null ? null : archive}
-          onImport={() => setDialog('import')}
+          onImport={() => setDialog('importArchive')}
           onOpen={openEditor}
+          onYear={track => setYearTarget(track.route)}
+          onDelete={({ route }) => setAction({ kind: 'delete', route })}
+          onCompare={compareArchive}
           onExport={routeId => void exportRoute(routeId)}
         />
       </div>
 
       {menu.menu !== null && <Menu {...menu.menu} onClose={menu.close} />}
-      {dialog === 'new' && <NewRouteDialog onClose={() => setDialog(null)} />}
-      {dialog === 'import' && (
+      {dialog === 'new' && <NewRouteDialog archive={archive.map(r => r.route)} sources={current.map(r => r.route)} initialSource={source} onCreated={openEditor} onClose={() => setDialog(null)} />}
+      {yearTarget && <ActionDialog title="Исправить год" inputLabel="Год" initialName={String(yearTarget.year)}
+        submitLabel="Сохранить" onClose={() => setYearTarget(null)} onSubmit={async value => {
+          await window.maytrail.manageRoute(yearTarget.id, { kind: 'year', year: Number(value) })
+          load()
+        }}><p>{yearTarget.name}</p></ActionDialog>}
+      {action?.kind === 'rename' && <RenameRouteDialog route={action.route} onSaved={load} onClose={() => setAction(null)} />}
+      {action && action.kind !== 'rename' && <ActionDialog
+        title={action.kind === 'delete'
+          ? (action.route.isArchive ? 'Удалить трек из архива?' : 'Удалить маршрут?')
+          : 'Перенести маршрут в архив?'}
+        submitLabel={action.kind === 'delete' ? 'Удалить' : 'Перенести'}
+        onClose={() => setAction(null)}
+        onSubmit={async () => {
+          await window.maytrail.manageRoute(action.route.id, { kind: action.kind })
+          load()
+        }}>
+        <p>{action.route.name} · {action.route.year}</p>
+      </ActionDialog>}
+      {(dialog === 'importWork' || dialog === 'importArchive') && (
         <GpxImportDialog
+          defaultDestination={dialog === 'importWork' ? 'work' : 'archive'}
+          onCompare={compareArchive}
+          onOpenEditor={openEditor}
           onClose={imported => {
             setDialog(null)
             if (imported) load()

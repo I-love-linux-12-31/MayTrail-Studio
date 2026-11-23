@@ -1,9 +1,18 @@
+import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
+import { testArchiveImport } from './archiveImport'
+import { testVariantExport } from './variantExport'
+import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
+import { testReversedPartAfterCut, testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { closeDatabase } from '../src/main/database'
+import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
+import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
+import { editRouteSegment } from '../src/main/segmentEditing'
+import { getRouteDetails } from '../src/main/routeOverview'
+import { closeDatabase, openDatabase } from '../src/main/database'
 import {
   createNode,
   createRoute,
@@ -15,6 +24,7 @@ import {
   updateSegment
 } from '../src/main/repository/route'
 import { createVariant, listVariantSegments, setVariantSegments } from '../src/main/repository/variant'
+import { polylineMidpoint } from '../src/shared/distance'
 import type { LineString, Node, Position } from '../src/shared/model'
 
 function createTestSegment(start: Node, end: Node, ...points: Position[]) {
@@ -29,11 +39,11 @@ function createTestSegment(start: Node, end: Node, ...points: Position[]) {
   })
 }
 
-function withTestDatabase(test: () => void): void {
+async function withTestDatabase(test: () => void | Promise<void>): Promise<void> {
   const userData = mkdtempSync(join(tmpdir(), 'maytrail-routes-test-'))
   try {
     app.setPath('userData', userData)
-    test()
+    await test()
   } finally {
     closeDatabase()
     rmSync(userData, { recursive: true, force: true })
@@ -111,13 +121,158 @@ function testMoveSharedNode(): void {
   )
 }
 
-try {
-  withTestDatabase(testSharedSegment)
+function testFirstLine(): void {
+  const routeId = createEmptyRoute({ name: ' Первая линия ', year: 2028, doNotSnap: true })
+  const points: Position[] = [[60.60, 56.84], [60.61, 56.85], [60.62, 56.84]]
+  const request = { routeId, existingVariantCount: 0, points }
+  const empty = getRouteDetails(routeId)
+  assert.equal(empty.route.name, 'Первая линия')
+  assert.equal(empty.route.year, 2028)
+  assert.equal(empty.variants.length, 0)
+  assert.throws(() => drawRouteLine({ ...request, points: [points[0]] }))
+
+  const db = openDatabase()
+  db.exec("CREATE TEMP TRIGGER fail_link BEFORE INSERT ON variant_segment BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+  assert.throws(() => drawRouteLine(request), /test rollback/)
+  assert.deepEqual(getRouteDetails(routeId), empty)
+  db.exec('DROP TRIGGER fail_link')
+
+  const saved = drawRouteLine(request)
+  assert.throws(() => drawRouteLine(request), /Список вариантов изменился/)
+  closeDatabase()
+  assert.deepEqual(getRouteDetails(routeId), saved)
+  assert.equal(saved.variants.length, 1)
+  assert.equal(saved.variants[0].status, 'draft')
+  assert.equal(saved.segments.length, 1)
+  const segment = saved.segments[0]
+  assert.deepEqual(saved.variants[0].segmentIds, [segment.id])
+  assert.deepEqual(segment.geometry.coordinates, points)
+  assert.equal(saved.route.doNotSnap, true)
+  assert.equal(segment.doNotSnap, false)
+  assert.ok(segment.lengthM > 0)
+  assert.deepEqual(saved.nodes.map(node => [node.lng, node.lat]), [points[0], points[2]])
+  assert.deepEqual([segment.startNodeId, segment.endNodeId], saved.nodes.map(node => node.id))
+}
+
+function testGeometryHistory(): void {
+  const routeId = createEmptyRoute({ name: 'История', year: 2027, doNotSnap: false })
+  openRouteEditor(routeId)
+  const points: Position[] = [[60, 57], [60.1, 57.1], [60.2, 57]]
+  const drawn = recordRouteEdit(routeId, () => drawRouteLine({ routeId, points, existingVariantCount: 0 }))
+  const empty = replayRouteEdit(routeId, 'undo', drawn.history.undo)
+  assert.deepEqual([empty.nodes, empty.segments, empty.variants], [[], [], []])
+  let current = replayRouteEdit(routeId, 'redo', empty.history.redo)
+  assert.deepEqual(current.segments, drawn.segments)
+  const id = drawn.segments[0].id
+  const variantId = drawn.variants[0].id
+  function move(lat: number) {
+    return editRouteSegment(routeId, {
+      kind: 'move', segmentId: id, variantId, index: 1, point: [60.1, lat],
+      expected: current.segments[0].geometry.coordinates
+    })
+  }
+  const baselineNodes = current.nodes
+  for (let i = 1; i <= 22; i++) current = move(57 + i / 100)
+  assert.deepEqual(current.nodes, baselineNodes)
+  assert.notEqual(current.segments[0].lengthM, drawn.segments[0].lengthM)
+  for (let i = 22; i > 2; i--) {
+    current = replayRouteEdit(routeId, 'undo', current.history.undo)
+    assert.deepEqual(current.segments[0].geometry.coordinates[1], [60.1, 57 + (i - 1) / 100])
+  }
+  assert.equal(current.history.undo, null)
+  const redo = current.history.redo
+  current = move(57.5)
+  assert.equal(current.history.redo, null)
+  assert.throws(() => replayRouteEdit(routeId, 'redo', redo))
+  assert.throws(() => editRouteSegment(routeId, {
+    kind: 'remove', index: 0, segmentId: id, variantId, expected: current.segments[0].geometry.coordinates
+  }))
+  const removed = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: id, variantId, expected: current.segments[0].geometry.coordinates
+  })
+  assert.deepEqual([removed.segments, removed.nodes, removed.variants], [[], [], []])
+  const db = openDatabase()
+  db.exec("CREATE TEMP TRIGGER fail_restore BEFORE INSERT ON segment BEGIN SELECT RAISE(ABORT, 'test undo'); END")
+  assert.throws(() => replayRouteEdit(routeId, 'undo', removed.history.undo), /test undo/)
+  assert.deepEqual(getRouteDetails(routeId).nodes, [])
+  db.exec('DROP TRIGGER fail_restore')
+  const restored = replayRouteEdit(routeId, 'undo', removed.history.undo)
+  assert.deepEqual(restored.segments, current.segments)
+  assert.deepEqual(restored.nodes, baselineNodes)
+  assert.deepEqual(restored.variants, current.variants)
+  assert.deepEqual(findSegmentsInBounds({ minLng: 60.099, maxLng: 60.101, minLat: 57.499, maxLat: 57.501 }).map(s => s.id), [id])
+  closeDatabase()
+  assert.deepEqual(getRouteDetails(routeId).segments, current.segments)
+}
+
+function testDeleteSharedSegment(): void {
+  const { shared, north, south, northVariant, southVariant } = createSharedRoute()
+  const routeId = shared.routeId
+  const before = openRouteEditor(routeId)
+  const saved = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: shared.id, variantId: northVariant.id, expected: shared.geometry.coordinates
+  })
+  assert.deepEqual(saved.variants.find(v => v.id === northVariant.id)?.segmentIds, [north.id])
+  assert.deepEqual(saved.variants.find(v => v.id === southVariant.id)?.segmentIds, [shared.id, south.id])
+  assert.deepEqual(saved.nodes, before.nodes)
+  assert.deepEqual(saved.segments, before.segments)
+  const last = editRouteSegment(routeId, {
+    kind: 'deleteSegment', segmentId: north.id, variantId: northVariant.id, expected: north.geometry.coordinates
+  })
+  assert.deepEqual(last.variants, before.variants.filter(v => v.id === southVariant.id))
+  assert.deepEqual(last.segments, before.segments.filter(s => s.id !== north.id))
+  const restored = replayRouteEdit(routeId, 'undo', last.history.undo)
+  assert.deepEqual(restored.variants, saved.variants)
+  assert.deepEqual(replayRouteEdit(routeId, 'undo', restored.history.undo).variants, before.variants)
+}
+
+async function run(): Promise<void> {
+  const midpoint = polylineMidpoint([[0, 0], [0.001, 0], [0.01, 0], [0.01, 0.006]])
+  assert.ok(midpoint && Math.abs(midpoint[0] - 0.008) < 1e-8 && midpoint[1] === 0)
+  assert.deepEqual(polylineMidpoint([[0, 0], [0.01, 0]]), [0.005, 0])
+  await withTestDatabase(testMagneticDrawing)
+  await withTestDatabase(testRingSnap)
+  await withTestDatabase(testRouteSnapFlag)
+  await withTestDatabase(testJoinedTrailSnap)
+  await withTestDatabase(testSnapAroundCorner)
+  await withTestDatabase(testSnapEndpoints)
+  await withTestDatabase(testSnapSharedAnchors)
+  await withTestDatabase(testSnapTrailBoundary)
+  await withTestDatabase(testOsm)
+  console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
+  await withTestDatabase(testArchiveImport)
+  console.log('OK: импорт папки, годы, разрывы и дубликаты точек, независимый маршрут из архива')
+  await withTestDatabase(testVariantExport)
+  console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
+  await withTestDatabase(testRouteApprovalAndSurface)
+  console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
+  await withTestDatabase(testBranchFromLineAndApprovedMove)
+  console.log('OK: ответвление создаётся одним действием, сдвиг утверждённого варианта требует подтверждения')
+  await withTestDatabase(testReversedPartAfterCut)
+  await withTestDatabase(testCutAndReconnect)
+  await withTestDatabase(testDeleteFormerFinish)
+  await withTestDatabase(testDirectEdits)
+  console.log('OK: сдвиг узла и участка, удаление развилки, отделение ветвей и восстановление привязок')
+  await withTestDatabase(testRejoinBranch)
+  await withTestDatabase(testExtendFinish)
+  await withTestDatabase(testForkAndCopy)
+  console.log('OK: развилка сохраняет общий участок, копия маршрута имеет независимую геометрию')
+  await withTestDatabase(testSplitSharedReversed)
+  console.log('OK: разделение общего участка сохраняет направление, покрытие и историю')
+  await withTestDatabase(testGeometryHistory)
+  console.log('OK: 20 шагов истории, повтор, откат ошибки и восстановление пространственного индекса')
+  await withTestDatabase(testDeleteSharedSegment)
+  console.log('OK: удаление общего участка из варианта сохраняет его в соседнем варианте')
+  await withTestDatabase(testFirstLine)
+  console.log('OK: первая линия записывается целиком и сохраняется после открытия базы')
+  await withTestDatabase(testSharedSegment)
   console.log('OK: правка общего участка сохраняется в обоих вариантах')
-  withTestDatabase(testMoveSharedNode)
+  await withTestDatabase(testMoveSharedNode)
   console.log('OK: перенос общего узла сохраняется в геометрии связанных участков')
   app.exit(0)
-} catch (error) {
+}
+
+void run().catch(error => {
   console.error(error)
   app.exit(1)
-}
+})

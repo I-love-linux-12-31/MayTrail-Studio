@@ -36,6 +36,11 @@ export type TileProjection = 'EPSG:3857' | 'EPSG:3395'
 // (стандарт GeoJSON — совпадает с Leaflet GeoJSON и Turf.js).
 export type Position = [lng: number, lat: number]
 
+export function isPosition(point: unknown): point is Position {
+  return Array.isArray(point) && point.length === 2 &&
+    point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90
+}
+
 export interface LineString {
   type: 'LineString'
   coordinates: Position[]
@@ -63,6 +68,12 @@ export interface Node {
   lng: number
 }
 
+/** Границы последовательных линий OSM как доли длины участка, от 0 до 1. */
+export interface OsmWayPart {
+  osmId: string
+  endFraction: number
+}
+
 // Участок (Segment) между двумя узлами. Геометрия — GeoJSON LineString.
 // lengthM — кэш длины в метрах (ФТ-07), пересчитывается после правки.
 export interface Segment {
@@ -74,8 +85,15 @@ export interface Segment {
   lengthM: number | null
   doNotSnap: boolean
   state: SegmentState
+  osmWayId: string | null
+  osmWayParts?: OsmWayPart[]
   createdAt: string
   updatedAt: string
+}
+
+/** В том числе привязка к архивному треку без идентификатора OSM. */
+export function hadSnap(segment: Pick<Segment, 'state' | 'osmWayId'>): boolean {
+  return segment.state === 'snapped' || segment.state === 'snap_outdated' || segment.osmWayId !== null
 }
 
 // Фрагмент покрытия участка. У участка может быть несколько типов покрытия
@@ -104,6 +122,7 @@ export interface VariantSegment {
   variantId: number
   segmentId: number
   position: number
+  reversed: boolean
 }
 
 // Дорога/тропа OpenStreetMap (локальный кэш Overpass, ФТ-06, ФТ-08, ФТ-13).
@@ -147,6 +166,7 @@ export interface Settings {
   // Автоматически переключаться на OpenStreetMap, когда подложка стабильно
   // не отвечает по сети (5.3 ТЗ); если выключено — остаёмся на выбранном
   // слое с серыми тайлами «нет в кэше».
+  suggestResnap: boolean
   autoFallbackOsm: boolean
   passwordHash: string | null
   passwordSalt: string | null

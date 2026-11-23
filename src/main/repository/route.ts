@@ -1,6 +1,8 @@
+import { hadSnap } from '@shared/model'
 import type {
   LineString,
   Node,
+  OsmWayPart,
   Route,
   Segment,
   SegmentState,
@@ -149,11 +151,14 @@ export function moveNode(id: number, lat: number, lng: number): Node | undefined
     for (const segmentRow of segments) {
       const segment = mapSegment(segmentRow)
       const { coordinates } = segment.geometry
+      const same = ([x, y]: number[]) => x === lng && y === lat
+      if ((segment.startNodeId !== id || same(coordinates[0])) &&
+          (segment.endNodeId !== id || same(coordinates[coordinates.length - 1]))) continue
       if (segment.startNodeId === id) coordinates[0] = [lng, lat]
       if (segment.endNodeId === id) coordinates[coordinates.length - 1] = [lng, lat]
 
       updateSegment(segment.id, {
-        geometry: segment.geometry,
+        geometry: segment.geometry, state: hadSnap(segment) ? 'snap_outdated' : segment.state,
         lengthM: segment.lengthM === null ? null : polylineLengthM(coordinates)
       })
     }
@@ -185,6 +190,8 @@ interface SegmentRow {
   length_m: number | null
   do_not_snap: number
   state: string
+  osm_way_id: string | null
+  osm_way_parts: string | null
   created_at: string
   updated_at: string
 }
@@ -199,6 +206,8 @@ function mapSegment(row: SegmentRow): Segment {
     lengthM: row.length_m,
     doNotSnap: toBoolean(row.do_not_snap),
     state: row.state as SegmentState,
+    osmWayId: row.osm_way_id,
+    ...(row.osm_way_parts && { osmWayParts: JSON.parse(row.osm_way_parts) }),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -212,6 +221,8 @@ export interface SegmentInput {
   lengthM?: number | null
   doNotSnap?: boolean
   state?: SegmentState
+  osmWayId?: string | null
+  osmWayParts?: OsmWayPart[]
 }
 
 export interface SegmentPatch {
@@ -221,6 +232,8 @@ export interface SegmentPatch {
   lengthM?: number | null
   doNotSnap?: boolean
   state?: SegmentState
+  osmWayId?: string | null
+  osmWayParts?: OsmWayPart[]
 }
 
 export function listSegmentsByRoute(routeId: number): Segment[] {
@@ -233,11 +246,21 @@ export function getSegment(id: number): Segment | undefined {
   return row ? mapSegment(row) : undefined
 }
 
+function discardOutdatedSnap<T extends SegmentPatch>(change: T, previous?: Pick<SegmentPatch, 'state' | 'doNotSnap'>): T {
+  const excluded = change.doNotSnap ?? previous?.doNotSnap
+  const state = change.state ?? previous?.state
+  if (excluded && state === 'snap_outdated') {
+    return { ...change, state: 'not_snapped', osmWayId: null, osmWayParts: [] }
+  }
+  return change
+}
+
 export function createSegment(input: SegmentInput): Segment {
   const db = openDatabase()
+  input = discardOutdatedSnap(input)
   const insertSegment = db.prepare(
-    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO segment (route_id, start_node_id, end_node_id, geometry, length_m, do_not_snap, state, osm_way_id, osm_way_parts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
   const insertRtree = db.prepare(
     'INSERT INTO segment_rtree (id, min_lng, max_lng, min_lat, max_lat) VALUES (?, ?, ?, ?, ?)'
@@ -250,7 +273,9 @@ export function createSegment(input: SegmentInput): Segment {
       stringifyLineString(input.geometry),
       input.lengthM ?? null,
       toInteger(input.doNotSnap ?? false),
-      input.state ?? 'not_snapped'
+      input.state ?? 'not_snapped',
+      input.osmWayParts?.[0]?.osmId ?? input.osmWayId ?? null,
+      input.osmWayParts?.length ? JSON.stringify(input.osmWayParts) : null
     )
     const segmentId = Number(result.lastInsertRowid)
     const bbox = bboxOf(input.geometry)
@@ -262,6 +287,9 @@ export function createSegment(input: SegmentInput): Segment {
 
 export function updateSegment(id: number, patch: SegmentPatch): Segment | undefined {
   const db = openDatabase()
+  if (patch.doNotSnap === true || patch.state === 'snap_outdated') {
+    patch = discardOutdatedSnap(patch, getSegment(id))
+  }
   const fields: string[] = []
   const values: (string | number | null)[] = []
   if (patch.startNodeId !== undefined) {
@@ -279,6 +307,11 @@ export function updateSegment(id: number, patch: SegmentPatch): Segment | undefi
   if (patch.doNotSnap !== undefined) {
     fields.push('do_not_snap = ?')
     values.push(toInteger(patch.doNotSnap))
+  }
+  if (patch.osmWayId !== undefined || patch.osmWayParts !== undefined) {
+    fields.push('osm_way_id = ?', 'osm_way_parts = ?')
+    values.push(patch.osmWayParts?.[0]?.osmId ?? patch.osmWayId ?? null,
+      patch.osmWayParts?.length ? JSON.stringify(patch.osmWayParts) : null)
   }
   if (patch.state !== undefined) {
     fields.push('state = ?')
