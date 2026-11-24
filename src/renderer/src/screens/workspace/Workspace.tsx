@@ -48,11 +48,16 @@ export function Workspace({ appInfo, onLock }: WorkspaceProps) {
     return updated
   }, [])
 
+  const refreshSettings = useCallback(async (): Promise<void> => {
+    setSettings(await window.maytrail.getSettings())
+  }, [])
+
   const api = useMemo<WorkspaceApi>(
     () => ({
       appInfo,
       settings,
       saveSettings,
+      refreshSettings,
       navigate: setScreen,
       openSettings: (section?: SettingsSection) =>
         setScreen(current => ({
@@ -63,7 +68,7 @@ export function Workspace({ appInfo, onLock }: WorkspaceProps) {
         })),
       lock: onLock
     }),
-    [appInfo, settings, saveSettings, onLock]
+    [appInfo, settings, saveSettings, refreshSettings, onLock]
   )
 
   return <WorkspaceContext.Provider value={api}>{renderScreen(screen)}</WorkspaceContext.Provider>

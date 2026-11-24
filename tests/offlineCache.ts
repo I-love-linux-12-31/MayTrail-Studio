@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { app } from 'electron'
 import { closeDatabase, openDatabase } from '../src/main/database'
+import { SCHEMA_VERSION, runMigrations } from '../src/main/schema'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { OverpassUnavailable, AreaTooLarge } from '../src/main/osm/download'
 import { searchSegmentRoads } from '../src/main/osm/segmentRoads'
@@ -219,10 +223,11 @@ export async function testAreaPrefetchTiles(): Promise<void> {
 
 /** Миграция признака района: база до неё уже содержит дороги района и подгруженные вне его. */
 export function testInDistrictMigration(): void {
-  const db = openDatabase()
-  const version = db.pragma('user_version', { simple: true }) as number
-  db.exec('ALTER TABLE osm_way DROP COLUMN in_district')
-  db.pragma(`user_version = ${version - 1}`)
+  // База версии 8 — последней до миграции признака района. Номера применённых
+  // миграций не меняются, поэтому тест не зависит от более поздних миграций.
+  closeDatabase()
+  const db = new Database(join(app.getPath('userData'), 'maytrail.sqlite'))
+  runMigrations(db, 8)
   db.prepare('UPDATE osm_meta SET loaded = 1, district = ? WHERE id = 1').run(JSON.stringify(district))
   const insert = db.prepare("INSERT INTO osm_way (id, osm_id, geometry, for_editor) VALUES (?, ?, '{}', ?)")
   const index = db.prepare('INSERT INTO osm_way_rtree (id, min_lng, max_lng, min_lat, max_lat) VALUES (?, ?, ?, ?, ?)')
@@ -230,7 +235,7 @@ export function testInDistrictMigration(): void {
     insert.run(id, String(id), forEditor)
     index.run(id, lng, lng + 0.02, 56.1, 56.1)
   }
-  closeDatabase()
+  db.close()
   assert.deepEqual(openDatabase().prepare('SELECT in_district FROM osm_way ORDER BY id').pluck().all(), [1, 1, 0])
-  assert.equal(openDatabase().pragma('user_version', { simple: true }), version)
+  assert.equal(openDatabase().pragma('user_version', { simple: true }), SCHEMA_VERSION)
 }

@@ -70,7 +70,11 @@ export const IpcChannel = {
   TilesCacheStats: 'tiles:cache-stats',
   TilesCacheClear: 'tiles:cache-clear',
   SettingsGet: 'settings:get',
-  SettingsUpdate: 'settings:update'
+  SettingsUpdate: 'settings:update',
+  BackupSave: 'backup:save',
+  BackupPick: 'backup:pick',
+  BackupRestore: 'backup:restore',
+  BackupReveal: 'backup:reveal'
 } as const
 
 export interface AppInfo {
@@ -307,8 +311,39 @@ export type AppSettingsPatch = Partial<
     | 'tileCacheLimitMb'
     | 'autoFallbackOsm'
     | 'suggestResnap'
+    | 'backupReminderDays'
   >
 >
+
+// --- Резервная копия (ФТ-14) -------------------------------------------------
+
+/** Что лежит в копии или в текущей базе: маршруты в работе и архивные треки. */
+export interface BackupContents {
+  routes: number
+  archiveRoutes: number
+}
+
+/** Файл резервной копии: где лежит, когда и какой версией сделан, что содержит. */
+export interface BackupInfo extends BackupContents {
+  path: string
+  bytes: number
+  /** Время создания копии, UTC в формате datetime('now'). */
+  createdAt: string
+  /** Версия MayTrail, сохранившая копию. */
+  appVersion: string
+}
+
+/** Выбранная для восстановления копия и то, что она заменит. */
+export interface BackupRestoreCandidate {
+  backup: BackupInfo
+  current: BackupContents
+}
+
+export interface BackupRestoreResult {
+  restored: BackupInfo
+  /** Автоматическая копия данных, бывших до восстановления. */
+  safetyCopy: string
+}
 
 /**
  * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
@@ -390,4 +425,12 @@ export interface MayTrailApi {
   getSettings(): Promise<AppSettings>
   /** Частичное обновление настроек (набор полей ограничен в основном процессе). */
   updateSettings(patch: AppSettingsPatch): Promise<AppSettings>
+  /** Сохраняет резервную копию в выбранный файл; null — выбор файла отменён. */
+  saveBackup(): Promise<BackupInfo | null>
+  /** Выбор и проверка файла копии перед восстановлением; null — выбор отменён. */
+  pickBackup(): Promise<BackupRestoreCandidate | null>
+  /** Заменяет маршруты, архив и настройки данными копии; текущие данные сохраняются автоматически. */
+  restoreBackup(path: string): Promise<BackupRestoreResult>
+  /** Показывает файл копии в папке (только копии, сделанные приложением). */
+  revealBackup(path: string): Promise<void>
 }

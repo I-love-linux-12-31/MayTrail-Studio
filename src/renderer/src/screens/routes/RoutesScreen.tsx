@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { Button, EmptyState, IconButton, Logo } from '../../components/ui'
 import { describeError, formatKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
+import { backupAgeText, backupState } from '../../lib/backup'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ArchivePanel } from './ArchivePanel'
 import { GpxImportDialog } from './GpxImportDialog'
@@ -43,6 +44,7 @@ export function RoutesScreen() {
   const current = useMemo(() => summaries?.filter(item => !item.route.isArchive) ?? [], [summaries])
   const archive = useMemo(() => summaries?.filter(item => item.route.isArchive) ?? [], [summaries])
   const archiveYears = new Set(archive.map(item => item.route.year)).size
+  const backup = workspace.settings === null ? null : backupState(workspace.settings)
 
   function openEditor(routeId: number): void {
     workspace.navigate({ name: 'editor', routeId })
@@ -167,10 +169,17 @@ export function RoutesScreen() {
             Двойной щелчок или Enter — открыть в редакторе. Правая кнопка — меню.
           </p>
 
-          <button type="button" className="backup-card" onClick={() => workspace.openSettings('backup')}>
-            <Icon name="save" size={16} />
+          <button
+            type="button"
+            className={`backup-card${backup?.overdue ? ' backup-card--overdue' : ''}`}
+            onClick={() => workspace.openSettings('backup')}
+          >
+            <Icon name={backup?.overdue ? 'alertTriangle' : 'save'} size={16} />
             <span>
-              <span className="backup-card__title">Резервная копия: ещё не создавалась</span>
+              <span className="backup-card__title">
+                Резервная копия:{' '}
+                {backup === null ? '…' : backup.ageDays === null ? 'ещё не создавалась' : backupAgeText(backup.ageDays)}
+              </span>
               <span className="backup-card__text">
                 Один файл — все маршруты, архив и настройки. Храните копию вне этого компьютера.
               </span>

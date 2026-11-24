@@ -392,3 +392,34 @@
   background: var(--primary);
   transition: width 0.3s ease;
 }
+
+/* --- Резервная копия ------------------------------------------------------------ */
+
+.backup-path {
+  word-break: break-all;
+}
+
+.backup-compare {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.backup-compare > div {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 12px;
+}
+
+.backup-compare dt {
+  color: var(--muted);
+}
+
+.backup-compare dd {
+  margin: 0;
+}
+
+.backup-note {
+  margin-top: 10px;
+}
+

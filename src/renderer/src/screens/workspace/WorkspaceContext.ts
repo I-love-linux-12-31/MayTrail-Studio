@@ -17,6 +17,8 @@ export interface WorkspaceApi {
   settings: AppSettings | null
   /** Сохраняет часть настроек; ошибка проверки в основном процессе — исключение. */
   saveSettings: (patch: AppSettingsPatch) => Promise<AppSettings>
+  /** Перечитывает настройки из основного процесса (после сохранения или восстановления копии). */
+  refreshSettings: () => Promise<void>
   navigate: (screen: Screen) => void
   /** Настройки с возвратом на текущий экран. */
   openSettings: (section?: SettingsSection) => void

@@ -168,6 +168,14 @@ export interface Settings {
   // слое с серыми тайлами «нет в кэше».
   suggestResnap: boolean
   autoFallbackOsm: boolean
+  // Резервная копия (ФТ-14): напоминание в списке маршрутов, если копии нет
+  // дольше этого числа дней (0 — не напоминать).
+  backupReminderDays: number
+  // Последняя копия, сохранённая с этого компьютера: время (UTC, как
+  // datetime('now')), путь и размер. Копия эти поля не переносит.
+  lastBackupAt: string | null
+  lastBackupPath: string | null
+  lastBackupBytes: number | null
   passwordHash: string | null
   passwordSalt: string | null
 }

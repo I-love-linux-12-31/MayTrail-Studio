@@ -67,7 +67,11 @@ const api: MayTrailApi = {
   getTileCacheStats: () => ipcRenderer.invoke(IpcChannel.TilesCacheStats),
   clearTileCache: layer => ipcRenderer.invoke(IpcChannel.TilesCacheClear, { layer }),
   getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
-  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch)
+  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch),
+  saveBackup: () => ipcRenderer.invoke(IpcChannel.BackupSave),
+  pickBackup: () => ipcRenderer.invoke(IpcChannel.BackupPick),
+  restoreBackup: path => ipcRenderer.invoke(IpcChannel.BackupRestore, { path }),
+  revealBackup: path => ipcRenderer.invoke(IpcChannel.BackupReveal, { path })
 }
 
 contextBridge.exposeInMainWorld('maytrail', api)
