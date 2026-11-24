@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { AreaPrefetchForm } from './AreaPrefetchForm'
 import { OsmDownloadPanel } from './OsmDownloadPanel'
 import { validateNewPassword } from '@shared/auth'
 import type { AppSettings, AppSettingsPatch, TileCacheStats } from '@shared/ipc'
@@ -16,6 +17,7 @@ const SECTIONS: { id: SettingsSection; title: string; icon: IconName }[] = [
   { id: 'snap', title: 'Привязка и выравнивание', icon: 'magnet' },
   { id: 'osm', title: 'Данные OpenStreetMap', icon: 'database' },
   { id: 'cache', title: 'Кэш подложек', icon: 'hardDrive' },
+  { id: 'offline', title: 'Работа без интернета', icon: 'wifiOff' },
   { id: 'password', title: 'Пароль', icon: 'lock' },
   { id: 'backup', title: 'Резервная копия', icon: 'save' },
   { id: 'appearance', title: 'Оформление', icon: 'sun' },
@@ -96,6 +98,7 @@ export function SettingsScreen({ section, back }: SettingsScreenProps) {
               <SnapSection settings={settings} />
               <OsmDownloadPanel />
               <CacheSection settings={settings} />
+              <OfflineSection />
               <PasswordSection />
               <BackupSection />
               <AppearanceSection />
@@ -347,7 +350,7 @@ function CacheSection({ settings }: { settings: AppSettings }) {
       </SettingRow>
       <p className="settings-note">
         <Icon name="info" size={14} />
-        Перед работой без интернета просмотрите нужный район на всех подложках — так он попадёт в кэш.
+        Перед работой без интернета просмотрите нужный район на всех подложках или загрузите его заранее в разделе «Работа без интернета».
       </p>
       {confirmClear && (
         <Modal
@@ -373,6 +376,21 @@ function CacheSection({ settings }: { settings: AppSettings }) {
           </p>
         </Modal>
       )}
+    </SettingsSectionBlock>
+  )
+}
+
+/** Заблаговременная загрузка троп и подложек для выбранной области (ФТ-06, ФТ-15). */
+function OfflineSection() {
+  return (
+    <SettingsSectionBlock
+      id="offline"
+      title="Работа без интернета"
+      description="Загрузите заранее дороги и тропы OSM и подложки для области прогулки — без сети в ней будут работать карта и привязка к тропам. Загруженные подложки подчиняются лимиту кэша."
+    >
+      <div className="setting-row setting-row--stack">
+        <AreaPrefetchForm initialArea={null} />
+      </div>
     </SettingsSectionBlock>
   )
 }

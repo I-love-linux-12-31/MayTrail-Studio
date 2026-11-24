@@ -110,7 +110,8 @@ export function requestBody(url: string, signal: AbortSignal, timeoutMs = 65_000
 }
 
 class QueryError extends Error {}
-class AreaTooLarge extends QueryError {}
+/** Overpass отказал из-за объёма ответа: запрос нужно разбить на части. */
+export class AreaTooLarge extends QueryError {}
 
 class GatewayError extends Error {}
 

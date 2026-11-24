@@ -6,6 +6,7 @@ import { registerOsmIpc, stopOsmDownload } from './osm/osmIpc'
 import { registerAuthIpc } from './auth/authIpc'
 import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
+import { registerOfflineIpc, stopAreaPrefetch } from './offline/offlineIpc'
 import { registerRoutesIpc } from './routesIpc'
 import { registerSettingsIpc } from './settingsIpc'
 import { registerTilesIpc } from './tiles/tilesIpc'
@@ -113,6 +114,7 @@ if (!app.requestSingleInstanceLock()) {
     registerRoutesIpc()
     registerSettingsIpc()
     registerTilesIpc()
+    registerOfflineIpc()
     mainWindow = createMainWindow()
   })
 
@@ -122,6 +124,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     stopOsmDownload()
+    stopAreaPrefetch()
     closeDatabase()
   })
 }

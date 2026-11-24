@@ -95,3 +95,19 @@ export function clearTiles(layer?: TileLayer): void {
   if (layer === undefined) db.prepare('DELETE FROM tile').run()
   else db.prepare('DELETE FROM tile WHERE layer = ?').run(layer)
 }
+
+/** Сколько тайлов прямоугольника номеров x/y одного масштаба уже в кэше. */
+export function countTilesInRange(layer: TileLayer, z: number, minX: number, maxX: number, minY: number, maxY: number): number {
+  return openDatabase()
+    .prepare('SELECT COUNT(*) FROM tile WHERE layer = ? AND z = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?')
+    .pluck()
+    .get(layer, z, minX, maxX, minY, maxY) as number
+}
+
+/** Средний размер тайла слоя в кэше — для оценки объёма заблаговременной загрузки. */
+export function tileSizeSample(layer: TileLayer): { tiles: number; averageBytes: number } {
+  const row = openDatabase()
+    .prepare('SELECT COUNT(*) AS tiles, COALESCE(AVG(size_bytes), 0) AS average FROM tile WHERE layer = ?')
+    .get(layer) as { tiles: number; average: number }
+  return { tiles: row.tiles, averageBytes: row.average }
+}

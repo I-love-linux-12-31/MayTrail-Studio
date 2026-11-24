@@ -5,6 +5,7 @@ import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAli
 import type { WayEdge } from './magneticLine'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
+import type { AreaPrefetchEstimate, AreaPrefetchRequest, AreaPrefetchStatus, TrailCacheScope, TrailCacheStats } from './offline'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
@@ -30,6 +31,12 @@ export const IpcChannel = {
   OsmSearch: 'osm:search',
   OsmSearchProgress: 'osm:search-progress',
   OsmSearchCancel: 'osm:search-cancel',
+  OsmCacheStats: 'osm:cache-stats',
+  OsmCacheClear: 'osm:cache-clear',
+  OfflineEstimate: 'offline:estimate',
+  OfflineStart: 'offline:start',
+  OfflineStop: 'offline:stop',
+  OfflineStatus: 'offline:status',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
   AuthLogin: 'auth:login',
@@ -264,7 +271,7 @@ export interface RouteExportResult {
  */
 export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
-  | { ok: false; reason: 'miss' | 'network' }
+  | { ok: false; reason: 'miss' | 'network'; message?: string }
 
 /** Статистика кэша одного слоя подложки (ФТ-15). */
 export interface TileLayerStats {
@@ -316,6 +323,16 @@ export interface MayTrailApi {
   stopOsm(): Promise<OsmDownloadStatus>
   findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void): Promise<SnapCandidate[]>
   cancelSnap(requestId: string): Promise<void>
+  /** Состав кэша троп для привязки: район, подгруженное вне района, незавершённая загрузка. */
+  getTrailCacheStats(): Promise<TrailCacheStats>
+  /** Очищает кэш троп: outside — подгруженное вне района, all — все данные OSM. */
+  clearTrailCache(scope: TrailCacheScope): Promise<TrailCacheStats>
+  /** Сколько троп и тайлов нужно загрузить для области и можно ли начать. */
+  estimateAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchEstimate>
+  /** Запускает заблаговременную загрузку области в фоне. */
+  startAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchStatus>
+  stopAreaPrefetch(): Promise<AreaPrefetchStatus>
+  areaPrefetchStatus(): Promise<AreaPrefetchStatus>
 
   getAppInfo(): Promise<AppInfo>
   /** Задан ли пароль и выполнен ли вход (ФТ-12). */

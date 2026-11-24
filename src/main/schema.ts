@@ -173,7 +173,24 @@ const MIGRATIONS: readonly string[] = [
   UPDATE segment SET state = 'not_snapped', osm_way_id = NULL, osm_way_parts = NULL
   WHERE do_not_snap = 1 AND state = 'snap_outdated';
   `,
-  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`
+  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`,
+  // --- Кэш троп: дорога района отдельно от подгруженной вне района ------------
+  // for_editor = 1 — дорога подгружена вне района (при привязке или
+  // заблаговременной загрузкой области), in_district = 1 — входит в снимок
+  // района. Дорога может быть и тем и другим; очистка «вне района» удаляет
+  // только строки с in_district = 0. Раньше признака района не было: строки
+  // for_editor = 1 с bbox внутри загруженного района считаем дорогами района.
+  `
+  ALTER TABLE osm_way ADD COLUMN in_district INTEGER NOT NULL DEFAULT 0;
+  UPDATE osm_way SET in_district = 1 WHERE for_editor = 0;
+  UPDATE osm_way SET in_district = 1
+  WHERE for_editor = 1 AND id IN (
+    SELECT r.id FROM osm_way_rtree r, osm_meta m
+    WHERE m.id = 1 AND m.loaded = 1 AND m.district IS NOT NULL
+      AND r.min_lng <= json_extract(m.district, '$.maxLng') AND r.max_lng >= json_extract(m.district, '$.minLng')
+      AND r.min_lat <= json_extract(m.district, '$.maxLat') AND r.max_lat >= json_extract(m.district, '$.minLat')
+  );
+  `
 ]
 
 /** Применяет неприменённые миграции. Безопасно вызывать при каждом запуске. */

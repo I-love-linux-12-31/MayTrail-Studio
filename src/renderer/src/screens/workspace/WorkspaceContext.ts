@@ -3,7 +3,7 @@ import type { AppInfo, AppSettings, AppSettingsPatch } from '@shared/ipc'
 
 // Навигация между экранами и общие данные рабочей области (после входа).
 
-export type SettingsSection = 'speeds' | 'snap' | 'osm' | 'cache' | 'password' | 'backup' | 'appearance' | 'about'
+export type SettingsSection = 'speeds' | 'snap' | 'osm' | 'cache' | 'offline' | 'password' | 'backup' | 'appearance' | 'about'
 
 export type Screen =
   | { name: 'routes' }

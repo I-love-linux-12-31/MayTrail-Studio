@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { snapCandidateMetrics, type SnapCandidate } from '@shared/osm'
+import { snapCandidateMetrics, type District, type SnapCandidate } from '@shared/osm'
 import { useSnapSearch } from './useSnapSearch'
 import { archiveShiftGeometry } from '@shared/archiveShift'
 import { nodeConnections, snappedNodeIds } from '@shared/variantPath'
@@ -25,6 +25,7 @@ import {
 } from '../../lib/routeStats'
 import { useOnline } from '../../lib/useOnline'
 import { useRouteExport } from '../routes/useRouteExport'
+import { AreaPrefetchForm } from '../settings/AreaPrefetchForm'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { CompareVariantsDialog } from './CompareVariantsDialog'
 import { ApproveVariantDialog } from './ApproveVariantDialog'
@@ -66,6 +67,7 @@ type Dialog = { kind: 'variant'; action: 'rename' | 'archive' | 'delete'; id: nu
   | { kind: 'deleteNode'; target: DeleteTarget }
   | { kind: 'move'; move: NodeMove }
   | { kind: 'resnap'; ids: number[] }
+  | { kind: 'prefetch'; area: District }
   | { kind: 'export'; variantIds?: number[] } | { kind: 'approve'; variantId: number } | null
 
 const EDIT_TITLE: Record<SegmentEdit['kind'], string> = {
@@ -927,6 +929,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
                 onShowHiddenDashed={setShowHiddenDashed}
                 brightness={brightness}
                 onBrightness={setBrightness}
+                onPrefetchArea={area => { setLayersOpen(false); setDialog({ kind: 'prefetch', area }) }}
                 onClose={() => setLayersOpen(false)}
               />
             )}
@@ -1048,6 +1051,12 @@ export function EditorScreen({ routeId }: { routeId: number }) {
               void searchSnap(segment.id)
             }}>{step.fromLabel} → {step.toLabel} · {owners.map(v => v.stats.letter).join(', ')}</Button>
           })}
+        </Modal>
+      )}
+      {dialog?.kind === 'prefetch' && (
+        <Modal title="Работа без интернета" width={600} onClose={() => setDialog(null)}
+          description="Дороги и тропы OSM и подложки для области — без сети в ней будут работать карта и привязка.">
+          <AreaPrefetchForm initialArea={dialog.area} initialLabel="Видимая область" />
         </Modal>
       )}
       {dialog?.kind === 'confirmEdit' && <ActionDialog title={dialog.title + '?'} submitLabel={dialog.title}
