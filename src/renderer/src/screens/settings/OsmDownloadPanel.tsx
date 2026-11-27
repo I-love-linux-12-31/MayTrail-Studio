@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { District, OsmDownloadStatus } from '@shared/osm'
 import { Button } from '../../components/ui'
+import { TrailCacheRows } from './TrailCacheRows'
 import { describeError } from '../../lib/format'
 
 const fields = { minLat: 'Южная широта', minLng: 'Западная долгота', maxLat: 'Северная широта', maxLng: 'Восточная долгота' } as const
@@ -63,6 +64,7 @@ export function OsmDownloadPanel() {
         </div>}
         {status.retrying && <div role="status">Серверы временно недоступны. Ожидаем повторного запроса.</div>}
       </div><Button disabled={busy} onClick={() => void download()}>{status.running ? 'Остановить' : status.completed && !form ? 'Продолжить загрузку' : 'Обновить сейчас'}</Button></div>
+      <TrailCacheRows downloading={status.running} />
     </div>}
     {(error || status?.error) && <p role="alert" className="text-danger">{error || status?.error}</p>}
   </section>

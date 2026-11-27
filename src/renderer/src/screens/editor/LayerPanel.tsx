@@ -1,7 +1,9 @@
-import { OSM_ROADS_MIN_ZOOM } from '@shared/osm'
+import { OSM_ROADS_MIN_ZOOM, type District } from '@shared/osm'
 import type { RouteSummary } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useMap } from '../../components/MapView'
+import { Button } from '../../components/ui'
 
 // Слои и подложки (ФТ-01, макет E9): выбор подложки, архивный трек поверх,
 // скрытые варианты пунктиром, яркость подложки.
@@ -56,11 +58,14 @@ interface LayerPanelProps {
   onShowHiddenDashed: (value: boolean) => void
   brightness: number
   onBrightness: (value: number) => void
+  /** Подготовить видимую область к работе без интернета. */
+  onPrefetchArea?: (area: District) => void
   onClose: () => void
 }
 
 export function LayerPanel(props: LayerPanelProps) {
   const panelRef = useRef<HTMLElement>(null)
+  const { map } = useMap()
   const onCloseRef = useRef(props.onClose)
   onCloseRef.current = props.onClose
 
@@ -164,6 +169,17 @@ export function LayerPanel(props: LayerPanelProps) {
         aria-label="Яркость подложки"
         onChange={event => props.onBrightness(Number(event.target.value) / 100)}
       />
+      {props.onPrefetchArea && map && (
+        <>
+          <div className="layer-panel__divider" />
+          <Button small icon="download" onClick={() => {
+            const bounds = map.getBounds()
+            props.onPrefetchArea?.({ minLat: bounds.getSouth(), minLng: bounds.getWest(), maxLat: bounds.getNorth(), maxLng: bounds.getEast() })
+          }}>
+            Сохранить область для работы без сети…
+          </Button>
+        </>
+      )}
     </section>
   )
 }

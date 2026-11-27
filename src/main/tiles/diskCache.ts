@@ -5,7 +5,7 @@
 // провайдера. В резервную копию приложения тайлы не входят.
 
 import { app } from 'electron'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { TILE_LAYERS, type Tile as TileRow, type TileLayer } from '@shared/model'
 import { tileLayerDef } from '@shared/tileLayers'
@@ -52,6 +52,26 @@ async function readTile(request: TileRequest): Promise<TilePayload | null> {
     putTile(request.layer, request.z, request.x, request.y, ext, data.length)
   }
   return { data, ext }
+}
+
+/**
+ * Есть ли тайл в кэше, без чтения байтов (заблаговременная загрузка). Как и
+ * чтение, отмечает обращение для LRU: только что подготовленная область не
+ * вытесняется первой. Строка без файла удаляется, файл без строки — учитывается.
+ */
+async function hasTile(request: TileRequest): Promise<boolean> {
+  const ext = tileLayerDef(request.layer).ext
+  const row = getTileRow(request.layer, request.z, request.x, request.y)
+  let size: number
+  try {
+    size = (await stat(tilePath(request.layer, request.z, request.x, request.y, ext))).size
+  } catch {
+    if (row !== undefined) deleteTile(request.layer, request.z, request.x, request.y)
+    return false
+  }
+  if (row !== undefined) touchTile(request.layer, request.z, request.x, request.y)
+  else putTile(request.layer, request.z, request.x, request.y, ext, size)
+  return true
 }
 
 /** Запись загруженного тайла: файл на диск, метаданные — в базу. */
@@ -115,6 +135,7 @@ export const diskTileCache: TileProvider = {
 }
 
 export const diskCacheStore = {
+  has: hasTile,
   store: storeTile,
   enforceLimit,
   clear: clearTileCache

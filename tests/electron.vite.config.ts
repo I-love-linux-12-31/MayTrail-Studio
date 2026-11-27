@@ -8,7 +8,8 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           routes: 'tests/routes.test.ts',
-          auth: 'tests/auth.test.ts'
+          auth: 'tests/auth.test.ts',
+          backup: 'tests/backup.test.ts'
         },
         external: ['better-sqlite3'],
         output: { entryFileNames: '[name].test.cjs' }

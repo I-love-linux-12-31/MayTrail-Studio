@@ -1,5 +1,6 @@
 import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
+import { testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
 import { testReversedPartAfterCut, testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
@@ -240,6 +241,13 @@ async function run(): Promise<void> {
   await withTestDatabase(testSnapTrailBoundary)
   await withTestDatabase(testOsm)
   console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
+  await withTestDatabase(testTileGrid)
+  await withTestDatabase(testTrailCache)
+  await withTestDatabase(testInDistrictMigration)
+  console.log('OK: кэш троп — состав, очистка вне района и всех данных OSM без потери дорог района')
+  await withTestDatabase(testAreaPrefetchTrails)
+  await withTestDatabase(testAreaPrefetchTiles)
+  console.log('OK: заблаговременная загрузка области — тропы по частям, привязка без сети, тайлы, лимиты и остановка')
   await withTestDatabase(testArchiveImport)
   console.log('OK: импорт папки, годы, разрывы и дубликаты точек, независимый маршрут из архива')
   await withTestDatabase(testVariantExport)

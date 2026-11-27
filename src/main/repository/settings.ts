@@ -18,6 +18,10 @@ interface SettingsRow {
   tile_cache_limit_mb: number
   suggest_resnap: number
   auto_fallback_osm: number
+  backup_reminder_days: number
+  last_backup_at: string | null
+  last_backup_path: string | null
+  last_backup_bytes: number | null
   password_hash: string | null
   password_salt: string | null
 }
@@ -38,6 +42,10 @@ const COLUMN_BY_FIELD: Record<SettingsField, string> = {
   tileCacheLimitMb: 'tile_cache_limit_mb',
   suggestResnap: 'suggest_resnap',
   autoFallbackOsm: 'auto_fallback_osm',
+  backupReminderDays: 'backup_reminder_days',
+  lastBackupAt: 'last_backup_at',
+  lastBackupPath: 'last_backup_path',
+  lastBackupBytes: 'last_backup_bytes',
   passwordHash: 'password_hash',
   passwordSalt: 'password_salt'
 }
@@ -58,6 +66,10 @@ function mapSettings(row: SettingsRow): Settings {
     tileCacheLimitMb: row.tile_cache_limit_mb,
     suggestResnap: row.suggest_resnap !== 0,
     autoFallbackOsm: row.auto_fallback_osm !== 0,
+    backupReminderDays: row.backup_reminder_days,
+    lastBackupAt: row.last_backup_at,
+    lastBackupPath: row.last_backup_path,
+    lastBackupBytes: row.last_backup_bytes,
     passwordHash: row.password_hash,
     passwordSalt: row.password_salt
   }

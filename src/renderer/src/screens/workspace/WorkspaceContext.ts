@@ -3,7 +3,7 @@ import type { AppInfo, AppSettings, AppSettingsPatch } from '@shared/ipc'
 
 // Навигация между экранами и общие данные рабочей области (после входа).
 
-export type SettingsSection = 'speeds' | 'snap' | 'osm' | 'cache' | 'password' | 'backup' | 'appearance' | 'about'
+export type SettingsSection = 'speeds' | 'snap' | 'osm' | 'cache' | 'offline' | 'password' | 'backup' | 'appearance' | 'about'
 
 export type Screen =
   | { name: 'routes' }
@@ -17,6 +17,8 @@ export interface WorkspaceApi {
   settings: AppSettings | null
   /** Сохраняет часть настроек; ошибка проверки в основном процессе — исключение. */
   saveSettings: (patch: AppSettingsPatch) => Promise<AppSettings>
+  /** Перечитывает настройки из основного процесса (после сохранения или восстановления копии). */
+  refreshSettings: () => Promise<void>
   navigate: (screen: Screen) => void
   /** Настройки с возвратом на текущий экран. */
   openSettings: (section?: SettingsSection) => void

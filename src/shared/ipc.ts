@@ -5,6 +5,7 @@ import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAli
 import type { WayEdge } from './magneticLine'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
+import type { AreaPrefetchEstimate, AreaPrefetchRequest, AreaPrefetchStatus, TrailCacheScope, TrailCacheStats } from './offline'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
@@ -30,6 +31,12 @@ export const IpcChannel = {
   OsmSearch: 'osm:search',
   OsmSearchProgress: 'osm:search-progress',
   OsmSearchCancel: 'osm:search-cancel',
+  OsmCacheStats: 'osm:cache-stats',
+  OsmCacheClear: 'osm:cache-clear',
+  OfflineEstimate: 'offline:estimate',
+  OfflineStart: 'offline:start',
+  OfflineStop: 'offline:stop',
+  OfflineStatus: 'offline:status',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
   AuthLogin: 'auth:login',
@@ -63,7 +70,11 @@ export const IpcChannel = {
   TilesCacheStats: 'tiles:cache-stats',
   TilesCacheClear: 'tiles:cache-clear',
   SettingsGet: 'settings:get',
-  SettingsUpdate: 'settings:update'
+  SettingsUpdate: 'settings:update',
+  BackupSave: 'backup:save',
+  BackupPick: 'backup:pick',
+  BackupRestore: 'backup:restore',
+  BackupReveal: 'backup:reveal'
 } as const
 
 export interface AppInfo {
@@ -264,7 +275,7 @@ export interface RouteExportResult {
  */
 export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
-  | { ok: false; reason: 'miss' | 'network' }
+  | { ok: false; reason: 'miss' | 'network'; message?: string }
 
 /** Статистика кэша одного слоя подложки (ФТ-15). */
 export interface TileLayerStats {
@@ -300,8 +311,39 @@ export type AppSettingsPatch = Partial<
     | 'tileCacheLimitMb'
     | 'autoFallbackOsm'
     | 'suggestResnap'
+    | 'backupReminderDays'
   >
 >
+
+// --- Резервная копия (ФТ-14) -------------------------------------------------
+
+/** Что лежит в копии или в текущей базе: маршруты в работе и архивные треки. */
+export interface BackupContents {
+  routes: number
+  archiveRoutes: number
+}
+
+/** Файл резервной копии: где лежит, когда и какой версией сделан, что содержит. */
+export interface BackupInfo extends BackupContents {
+  path: string
+  bytes: number
+  /** Время создания копии, UTC в формате datetime('now'). */
+  createdAt: string
+  /** Версия MayTrail, сохранившая копию. */
+  appVersion: string
+}
+
+/** Выбранная для восстановления копия и то, что она заменит. */
+export interface BackupRestoreCandidate {
+  backup: BackupInfo
+  current: BackupContents
+}
+
+export interface BackupRestoreResult {
+  restored: BackupInfo
+  /** Автоматическая копия данных, бывших до восстановления. */
+  safetyCopy: string
+}
 
 /**
  * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
@@ -316,6 +358,16 @@ export interface MayTrailApi {
   stopOsm(): Promise<OsmDownloadStatus>
   findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void): Promise<SnapCandidate[]>
   cancelSnap(requestId: string): Promise<void>
+  /** Состав кэша троп для привязки: район, подгруженное вне района, незавершённая загрузка. */
+  getTrailCacheStats(): Promise<TrailCacheStats>
+  /** Очищает кэш троп: outside — подгруженное вне района, all — все данные OSM. */
+  clearTrailCache(scope: TrailCacheScope): Promise<TrailCacheStats>
+  /** Сколько троп и тайлов нужно загрузить для области и можно ли начать. */
+  estimateAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchEstimate>
+  /** Запускает заблаговременную загрузку области в фоне. */
+  startAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchStatus>
+  stopAreaPrefetch(): Promise<AreaPrefetchStatus>
+  areaPrefetchStatus(): Promise<AreaPrefetchStatus>
 
   getAppInfo(): Promise<AppInfo>
   /** Задан ли пароль и выполнен ли вход (ФТ-12). */
@@ -373,4 +425,12 @@ export interface MayTrailApi {
   getSettings(): Promise<AppSettings>
   /** Частичное обновление настроек (набор полей ограничен в основном процессе). */
   updateSettings(patch: AppSettingsPatch): Promise<AppSettings>
+  /** Сохраняет резервную копию в выбранный файл; null — выбор файла отменён. */
+  saveBackup(): Promise<BackupInfo | null>
+  /** Выбор и проверка файла копии перед восстановлением; null — выбор отменён. */
+  pickBackup(): Promise<BackupRestoreCandidate | null>
+  /** Заменяет маршруты, архив и настройки данными копии; текущие данные сохраняются автоматически. */
+  restoreBackup(path: string): Promise<BackupRestoreResult>
+  /** Показывает файл копии в папке (только копии, сделанные приложением). */
+  revealBackup(path: string): Promise<void>
 }

@@ -173,14 +173,47 @@ const MIGRATIONS: readonly string[] = [
   UPDATE segment SET state = 'not_snapped', osm_way_id = NULL, osm_way_parts = NULL
   WHERE do_not_snap = 1 AND state = 'snap_outdated';
   `,
-  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`
+  `ALTER TABLE variant_segment ADD COLUMN reversed INTEGER NOT NULL DEFAULT 0;`,
+  // --- Кэш троп: дорога района отдельно от подгруженной вне района ------------
+  // for_editor = 1 — дорога подгружена вне района (при привязке или
+  // заблаговременной загрузкой области), in_district = 1 — входит в снимок
+  // района. Дорога может быть и тем и другим; очистка «вне района» удаляет
+  // только строки с in_district = 0. Раньше признака района не было: строки
+  // for_editor = 1 с bbox внутри загруженного района считаем дорогами района.
+  `
+  ALTER TABLE osm_way ADD COLUMN in_district INTEGER NOT NULL DEFAULT 0;
+  UPDATE osm_way SET in_district = 1 WHERE for_editor = 0;
+  UPDATE osm_way SET in_district = 1
+  WHERE for_editor = 1 AND id IN (
+    SELECT r.id FROM osm_way_rtree r, osm_meta m
+    WHERE m.id = 1 AND m.loaded = 1 AND m.district IS NOT NULL
+      AND r.min_lng <= json_extract(m.district, '$.maxLng') AND r.max_lng >= json_extract(m.district, '$.minLng')
+      AND r.min_lat <= json_extract(m.district, '$.maxLat') AND r.max_lat >= json_extract(m.district, '$.minLat')
+  );
+  `,
+  // --- Резервная копия (ФТ-14) --------------------------------------------------
+  // backup_reminder_days — через сколько дней без копии напоминать в списке
+  // маршрутов (0 — не напоминать). last_backup_* — последняя копия, сохранённая
+  // пользователем с этого компьютера; копия их не переносит.
+  `
+  ALTER TABLE settings ADD COLUMN backup_reminder_days INTEGER NOT NULL DEFAULT 7;
+  ALTER TABLE settings ADD COLUMN last_backup_at TEXT;
+  ALTER TABLE settings ADD COLUMN last_backup_path TEXT;
+  ALTER TABLE settings ADD COLUMN last_backup_bytes INTEGER;
+  `
 ]
 
-/** Применяет неприменённые миграции. Безопасно вызывать при каждом запуске. */
-export function runMigrations(db: Database.Database): void {
+/** Версия схемы, до которой runMigrations поднимает базу. */
+export const SCHEMA_VERSION = MIGRATIONS.length
+
+/**
+ * Применяет неприменённые миграции. Безопасно вызывать при каждом запуске.
+ * target — только для тестов: база старой версии, как у копии из прошлого выпуска.
+ */
+export function runMigrations(db: Database.Database, target = SCHEMA_VERSION): void {
   const current = db.pragma('user_version', { simple: true }) as number
 
-  for (let version = current; version < MIGRATIONS.length; version++) {
+  for (let version = current; version < target; version++) {
     const apply = db.transaction(() => {
       db.exec(MIGRATIONS[version])
       db.pragma(`user_version = ${version + 1}`)

@@ -53,14 +53,17 @@ export function getLoadedDistrict(): Bbox | null {
   return typeof value === 'string' ? JSON.parse(value) : null
 }
 
+// for_editor — дорога подгружена вне района, in_district — входит в снимок
+// района; у дороги на границе района выставлены оба признака.
 function storeWays(ways: OsmWayInput[], forEditor: boolean): void {
   const db = openDatabase()
   const lookup = db.prepare('SELECT id FROM osm_way WHERE osm_id=?')
-  const insert = db.prepare('INSERT INTO osm_way (geometry,tags,surface,for_editor,osm_id) VALUES (?,?,?,?,?)')
-  const update = db.prepare('UPDATE osm_way SET geometry=?, tags=?, surface=?, for_editor=max(for_editor,?) WHERE id=?')
+  const insert = db.prepare('INSERT INTO osm_way (geometry,tags,surface,for_editor,in_district,osm_id) VALUES (?,?,?,?,?,?)')
+  const update = db.prepare(`UPDATE osm_way SET geometry=?, tags=?, surface=?,
+    for_editor=max(for_editor,?), in_district=max(in_district,?) WHERE id=?`)
   const index = db.prepare('INSERT OR REPLACE INTO osm_way_rtree (id,min_lng,max_lng,min_lat,max_lat) VALUES (?,?,?,?,?)')
   for (const way of ways) {
-    const data = [stringifyLineString(way.geometry), JSON.stringify(way.tags), way.surface, Number(forEditor)]
+    const data = [stringifyLineString(way.geometry), JSON.stringify(way.tags), way.surface, Number(forEditor), Number(!forEditor)]
     const stored = lookup.get(way.osmId) as { id: number } | undefined
     const id = stored ? stored.id : insert.run(...data, way.osmId).lastInsertRowid
     if (stored) update.run(...data, id)
@@ -74,8 +77,67 @@ export function replaceOsmWays(ways: OsmWayInput[]): void {
   db.transaction(() => {
     db.prepare('DELETE FROM osm_way_rtree WHERE id IN (SELECT id FROM osm_way WHERE for_editor=0)').run()
     db.prepare('DELETE FROM osm_way WHERE for_editor=0').run()
+    db.prepare('UPDATE osm_way SET in_district=0 WHERE in_district=1').run()
     storeWays(ways, false)
     db.prepare(`UPDATE osm_meta SET loaded = 1, updated_at = datetime('now') WHERE id = 1`).run()
+  })()
+  osmWayChanges.dispatchEvent(new Event('change'))
+}
+
+/** Сводка кэша троп; ячейки разбирает osm/trailCache.ts. */
+export interface OsmCacheCounts {
+  districtWays: number
+  outsideWays: number
+  totalWays: number
+  bytes: number
+  pendingParts: number
+  pendingBytes: number
+  cells: string[]
+}
+
+export function getOsmCacheCounts(): OsmCacheCounts {
+  const db = openDatabase()
+  const ways = db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(in_district), 0) AS district,
+    COALESCE(SUM(length(geometry) + length(tags)), 0) AS bytes FROM osm_way`).get() as { total: number; district: number; bytes: number }
+  const parts = db.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(length(ways)), 0) AS bytes FROM osm_download_part')
+    .get() as { count: number; bytes: number }
+  return {
+    districtWays: ways.district,
+    outsideWays: ways.total - ways.district,
+    totalWays: ways.total,
+    bytes: ways.bytes,
+    pendingParts: parts.count,
+    pendingBytes: parts.bytes,
+    cells: db.prepare('SELECT cell FROM osm_editor_cell').pluck().all() as string[]
+  }
+}
+
+/**
+ * Удаляет дороги, подгруженные вне района, и отметки проверенных ячеек:
+ * следующая привязка за границей района запросит их заново. Снимок района
+ * не меняется, в том числе дороги на его границе.
+ */
+export function clearOutsideOsmWays(): void {
+  const db = openDatabase()
+  db.transaction(() => {
+    db.prepare('DELETE FROM osm_way_rtree WHERE id IN (SELECT id FROM osm_way WHERE in_district=0)').run()
+    db.prepare('DELETE FROM osm_way WHERE in_district=0').run()
+    // Оставшиеся дороги относятся только к району и уйдут при его обновлении.
+    db.prepare('UPDATE osm_way SET for_editor=0 WHERE for_editor=1').run()
+    db.prepare('DELETE FROM osm_editor_cell').run()
+  })()
+  osmWayChanges.dispatchEvent(new Event('change'))
+}
+
+/** Удаляет все данные OSM: снимок района, подгруженное вне района и незавершённую загрузку. */
+export function clearAllOsmWays(): void {
+  const db = openDatabase()
+  db.transaction(() => {
+    db.prepare('DELETE FROM osm_way_rtree').run()
+    db.prepare('DELETE FROM osm_way').run()
+    db.prepare('DELETE FROM osm_editor_cell').run()
+    db.prepare('DELETE FROM osm_download_part').run()
+    db.prepare('UPDATE osm_meta SET loaded = 0, updated_at = NULL, district = NULL WHERE id = 1').run()
   })()
   osmWayChanges.dispatchEvent(new Event('change'))
 }

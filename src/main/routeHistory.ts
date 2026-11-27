@@ -74,6 +74,13 @@ export function openRouteEditor(routeId: number): EditorDetails {
   return editorDetails(routeId)
 }
 
+/** Забывает историю открытого редактора: после восстановления копии её шаги ссылаются на чужие строки. */
+export function resetRouteHistory(): void {
+  route = null
+  undo = []
+  redo = []
+}
+
 function requireEditor(routeId: number): void {
   if (routeId !== route) throw new Error('Откройте маршрут заново')
 }

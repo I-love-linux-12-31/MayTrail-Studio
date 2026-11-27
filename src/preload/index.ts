@@ -25,6 +25,12 @@ const api: MayTrailApi = {
     }
   },
   cancelSnap: token => ipcRenderer.invoke(IpcChannel.OsmSearchCancel, token),
+  getTrailCacheStats: () => ipcRenderer.invoke(IpcChannel.OsmCacheStats),
+  clearTrailCache: scope => ipcRenderer.invoke(IpcChannel.OsmCacheClear, scope),
+  estimateAreaPrefetch: request => ipcRenderer.invoke(IpcChannel.OfflineEstimate, request),
+  startAreaPrefetch: request => ipcRenderer.invoke(IpcChannel.OfflineStart, request),
+  stopAreaPrefetch: () => ipcRenderer.invoke(IpcChannel.OfflineStop),
+  areaPrefetchStatus: () => ipcRenderer.invoke(IpcChannel.OfflineStatus),
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),
@@ -61,7 +67,11 @@ const api: MayTrailApi = {
   getTileCacheStats: () => ipcRenderer.invoke(IpcChannel.TilesCacheStats),
   clearTileCache: layer => ipcRenderer.invoke(IpcChannel.TilesCacheClear, { layer }),
   getSettings: () => ipcRenderer.invoke(IpcChannel.SettingsGet),
-  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch)
+  updateSettings: patch => ipcRenderer.invoke(IpcChannel.SettingsUpdate, patch),
+  saveBackup: () => ipcRenderer.invoke(IpcChannel.BackupSave),
+  pickBackup: () => ipcRenderer.invoke(IpcChannel.BackupPick),
+  restoreBackup: path => ipcRenderer.invoke(IpcChannel.BackupRestore, { path }),
+  revealBackup: path => ipcRenderer.invoke(IpcChannel.BackupReveal, { path })
 }
 
 contextBridge.exposeInMainWorld('maytrail', api)

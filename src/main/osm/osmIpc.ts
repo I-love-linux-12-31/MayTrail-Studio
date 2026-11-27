@@ -8,6 +8,7 @@ import { searchArchiveSegment } from '../archiveMatch'
 import type { ArchiveSearch } from '@shared/archiveAlignment'
 import type { SnapProgress } from '@shared/osm'
 import { assertUnlocked } from '../auth/session'
+import { clearTrailCache, trailCacheStats } from './trailCache'
 export { stopOsmDownload } from './download'
 
 const trailHighways = new Set(['path', 'footway', 'track', 'steps', 'bridleway'])
@@ -16,6 +17,8 @@ export function registerOsmIpc(): void {
   handleProtected(IpcChannel.OsmStatus, osmStatus)
   handleProtected(IpcChannel.OsmDownload, (_event, area) => startOsmDownload(area))
   handleProtected(IpcChannel.OsmStop, () => { stopOsmDownload(); return osmStatus() })
+  handleProtected(IpcChannel.OsmCacheStats, trailCacheStats)
+  handleProtected(IpcChannel.OsmCacheClear, (_event, scope) => clearTrailCache(scope))
   handleProtected(IpcChannel.OsmLines, (_event, input) => {
     if (!input || typeof input !== 'object') throw new Error('Не задана область карты')
     const b = input as District

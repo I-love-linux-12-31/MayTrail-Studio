@@ -4,10 +4,9 @@ import { getLoadedDistrict, getSettings, hasEditorCell, saveEditorCells } from '
 import { OverpassUnavailable, waitForRetry } from './download'
 import { createEditorRoadFetcher } from './editorRoadFetcher'
 import { findSnap, getSnapSegment } from './snapping'
+import { CELLS_PER_GROUP, FINE_CELLS_PER_DEGREE as CELLS_PER_DEGREE } from './trailCells'
 
 // Ключи сетки постоянны: у соседних участков могут быть общие загруженные ячейки.
-const CELLS_PER_GROUP = 8
-const CELLS_PER_DEGREE = 50 * CELLS_PER_GROUP
 const METERS_PER_DEGREE = 111195
 
 function contains(outer: District | null, inner: District) {
