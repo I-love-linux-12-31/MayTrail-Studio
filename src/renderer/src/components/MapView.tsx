@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import * as L from 'leaflet'
+import { DEFAULT_MAP_DISTRICT } from '@shared/osm'
 import type { TileLayer } from '@shared/model'
 import { TILE_LAYER_DEFS, tileLayerDef } from '@shared/tileLayers'
 import { CachedTileLayer } from './CachedTileLayer'
@@ -9,7 +10,8 @@ import { CachedTileLayer } from './CachedTileLayer'
 // занимает весь контейнер; панели редактора лежат поверх неё.
 
 // Район прогулки (ТЗ, раздел 7): 56,37°–57,06° с. ш., 60,14°–61,12° в. д.
-const DISTRICT_BOUNDS = L.latLngBounds([56.37, 60.14], [57.06, 61.12])
+const { minLat, minLng, maxLat, maxLng } = DEFAULT_MAP_DISTRICT
+const DISTRICT_BOUNDS = L.latLngBounds([minLat, minLng], [maxLat, maxLng])
 
 /** Зум карты не выше самого детального слоя реестра (ФТ-01). */
 const MAP_MAX_ZOOM = Math.max(...TILE_LAYER_DEFS.map(def => def.maxZoom))
@@ -89,9 +91,9 @@ export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = 
     }
   }, [activeDef.projection])
 
-  function isCurrent(instance: L.Map | null): instance is L.Map {
+  const isCurrent = useCallback((instance: L.Map | null): instance is L.Map => {
     return instance !== null && mapRef.current === instance
-  }
+  }, [])
 
   // Подложка: все тайлы идут через IPC из кэша или сети основного процесса.
   useEffect(() => {

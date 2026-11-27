@@ -1,24 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { AreaPrefetchForm } from './AreaPrefetchForm'
+import { OsmDownloadPanel } from './OsmDownloadPanel'
 import { validateNewPassword } from '@shared/auth'
-import type { AppSettings, AppSettingsPatch, TileCacheStats } from '@shared/ipc'
+import type { AppSettings, AppSettingsPatch, BackupRestoreCandidate, TileCacheStats } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { Icon, type IconName } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout, IconButton, Modal, Toggle } from '../../components/ui'
 import { PASSWORD_HINT, authErrorText } from '../../lib/auth'
-import { describeError, formatBytes, formatSpeed } from '../../lib/format'
+import { backupState, fileName, formatBackupContents, formatBackupDate } from '../../lib/backup'
+import { describeError, formatBytes, formatSpeed, plural } from '../../lib/format'
 import { setDarkMapPreference, setThemePreference, useViewPreferences, type ThemePreference } from '../../lib/theme'
 import { useWorkspace, type Screen, type SettingsSection } from '../workspace/WorkspaceContext'
-
-// Настройки (ФТ-12–ФТ-15; макеты S1–S4). Работают: скорости, допуски, лимит и
-// очистка кэша подложек, смена пароля, оформление. Данные OSM и резервная
-// копия — каркас по макету.
 
 const SECTIONS: { id: SettingsSection; title: string; icon: IconName }[] = [
   { id: 'speeds', title: 'Скорости движения', icon: 'gauge' },
   { id: 'snap', title: 'Привязка и выравнивание', icon: 'magnet' },
   { id: 'osm', title: 'Данные OpenStreetMap', icon: 'database' },
   { id: 'cache', title: 'Кэш подложек', icon: 'hardDrive' },
+  { id: 'offline', title: 'Работа без интернета', icon: 'wifiOff' },
   { id: 'password', title: 'Пароль', icon: 'lock' },
   { id: 'backup', title: 'Резервная копия', icon: 'save' },
   { id: 'appearance', title: 'Оформление', icon: 'sun' },
@@ -97,10 +97,11 @@ export function SettingsScreen({ section, back }: SettingsScreenProps) {
             <>
               <SpeedsSection settings={settings} />
               <SnapSection settings={settings} />
-              <OsmSection settings={settings} />
+              <OsmDownloadPanel />
               <CacheSection settings={settings} />
+              <OfflineSection />
               <PasswordSection />
-              <BackupSection />
+              <BackupSection settings={settings} />
               <AppearanceSection />
               <AboutSection />
             </>
@@ -217,6 +218,8 @@ function SpeedsSection({ settings }: { settings: AppSettings }) {
 }
 
 function SnapSection({ settings }: { settings: AppSettings }) {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
   return (
     <SettingsSectionBlock id="snap" title="Привязка и выравнивание">
       <NumberSetting
@@ -233,32 +236,9 @@ function SnapSection({ settings }: { settings: AppSettings }) {
         unit="м"
         settings={settings}
       />
-      <SettingRow title="Предлагать перепривязку после сдвига узла" hint="Появится вместе с привязкой к тропам">
-        <Toggle checked label="Предлагать перепривязку после сдвига узла" disabled onChange={() => undefined} />
-      </SettingRow>
-    </SettingsSectionBlock>
-  )
-}
-
-function OsmSection({ settings }: { settings: AppSettings }) {
-  const toasts = useToasts()
-  const degrees = (value: number) => `${value.toLocaleString('ru-RU', { minimumFractionDigits: 2 })}°`
-  return (
-    <SettingsSectionBlock
-      id="osm"
-      title="Данные OpenStreetMap"
-      description="Дороги, тропы и покрытие для привязки и расчётов. Хранятся на компьютере — работают без интернета."
-    >
-      <SettingRow
-        title="Район"
-        hint={`${degrees(settings.districtMinLat)}–${degrees(settings.districtMaxLat)} с. ш. · ${degrees(settings.districtMinLng)}–${degrees(settings.districtMaxLng)} в. д. — Екатеринбург и окрестности`}
-      >
-        <Button onClick={() => toasts.notImplemented('Изменить район')}>Изменить…</Button>
-      </SettingRow>
-      <SettingRow title="Последнее обновление" hint="Данные ещё не загружались: привязка и покрытие недоступны, рисование и длины работают">
-        <Button icon="refresh" onClick={() => toasts.notImplemented('Загрузка данных OSM')}>
-          Обновить сейчас
-        </Button>
+      <SettingRow title="Предлагать перепривязку после сдвига узла">
+        <Toggle checked={settings.suggestResnap} label="Предлагать перепривязку после сдвига узла"
+          onChange={value => void workspace.saveSettings({ suggestResnap: value }).catch(e => toasts.show({ text: describeError(e) }))} />
       </SettingRow>
     </SettingsSectionBlock>
   )
@@ -371,7 +351,7 @@ function CacheSection({ settings }: { settings: AppSettings }) {
       </SettingRow>
       <p className="settings-note">
         <Icon name="info" size={14} />
-        Перед работой без интернета просмотрите нужный район на всех подложках — так он попадёт в кэш.
+        Перед работой без интернета просмотрите нужный район на всех подложках или загрузите его заранее в разделе «Работа без интернета».
       </p>
       {confirmClear && (
         <Modal
@@ -397,6 +377,21 @@ function CacheSection({ settings }: { settings: AppSettings }) {
           </p>
         </Modal>
       )}
+    </SettingsSectionBlock>
+  )
+}
+
+/** Заблаговременная загрузка троп и подложек для выбранной области (ФТ-06, ФТ-15). */
+function OfflineSection() {
+  return (
+    <SettingsSectionBlock
+      id="offline"
+      title="Работа без интернета"
+      description="Загрузите заранее дороги и тропы OSM и подложки для области прогулки — без сети в ней будут работать карта и привязка к тропам. Загруженные подложки подчиняются лимиту кэша."
+    >
+      <div className="setting-row setting-row--stack">
+        <AreaPrefetchForm initialArea={null} />
+      </div>
     </SettingsSectionBlock>
   )
 }
@@ -501,33 +496,177 @@ function PasswordSection() {
   )
 }
 
-function BackupSection() {
+const REMINDER_OPTIONS: { days: number; title: string }[] = [
+  { days: 7, title: 'Каждые 7 дней' },
+  { days: 14, title: 'Каждые 14 дней' },
+  { days: 30, title: 'Каждые 30 дней' },
+  { days: 0, title: 'Не напоминать' }
+]
+
+/** Резервная копия (ФТ-14, макет S3): сохранение, восстановление, напоминание. */
+function BackupSection({ settings }: { settings: AppSettings }) {
+  const workspace = useWorkspace()
   const toasts = useToasts()
+  const [busy, setBusy] = useState<'save' | 'pick' | 'restore' | null>(null)
+  const [candidate, setCandidate] = useState<BackupRestoreCandidate | null>(null)
+  const state = backupState(settings)
+  const reminders = REMINDER_OPTIONS.some(option => option.days === settings.backupReminderDays)
+    ? REMINDER_OPTIONS
+    : [...REMINDER_OPTIONS, { days: settings.backupReminderDays, title: `Каждые ${settings.backupReminderDays} дн.` }]
+
+  function reveal(path: string): void {
+    window.maytrail.revealBackup(path).catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+  }
+
+  async function save(): Promise<void> {
+    setBusy('save')
+    try {
+      const info = await window.maytrail.saveBackup()
+      if (info === null) return
+      await workspace.refreshSettings()
+      toasts.show({
+        kind: 'success',
+        text: `Копия сохранена: ${fileName(info.path)}, ${formatBytes(info.bytes)}`,
+        action: { label: 'Показать', onClick: () => reveal(info.path) }
+      })
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function pick(): Promise<void> {
+    setBusy('pick')
+    try {
+      const picked = await window.maytrail.pickBackup()
+      if (picked !== null) setCandidate(picked)
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function restore(): Promise<void> {
+    if (candidate === null) return
+    setBusy('restore')
+    try {
+      const result = await window.maytrail.restoreBackup(candidate.backup.path)
+      await workspace.refreshSettings()
+      toasts.show({
+        kind: 'success',
+        text: `Данные восстановлены из копии от ${formatBackupDate(result.restored.createdAt)}. Прежние данные сохранены автоматически.`,
+        action: { label: 'Показать', onClick: () => reveal(result.safetyCopy) }
+      })
+      // Открытые прежде маршрут и редактор больше не существуют — показываем восстановленный список.
+      workspace.navigate({ name: 'routes' })
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+      setBusy(null)
+    }
+  }
+
+  const lastHint =
+    settings.lastBackupAt === null ? (
+      'Копий ещё не было'
+    ) : (
+      <>
+        {formatBackupDate(settings.lastBackupAt)}
+        {settings.lastBackupBytes !== null && ` · ${formatBytes(settings.lastBackupBytes)}`}
+        {settings.lastBackupPath !== null && <span className="backup-path"> · {settings.lastBackupPath}</span>}
+      </>
+    )
+
   return (
     <SettingsSectionBlock
       id="backup"
       title="Резервная копия"
       description="Один файл: все маршруты, архив, настройки. Восстанавливается на любом компьютере с MayTrail."
     >
-      <SettingRow title="Последняя копия" hint="Копий ещё не было">
-        <Button variant="primary" icon="download" onClick={() => toasts.notImplemented('Сохранить резервную копию')}>
-          Сохранить копию…
+      <SettingRow title="Последняя копия" hint={lastHint}>
+        <Button variant="primary" icon="download" disabled={busy !== null} onClick={() => void save()}>
+          {busy === 'save' ? 'Сохранение…' : 'Сохранить копию…'}
         </Button>
       </SettingRow>
       <SettingRow title="Восстановить из копии" hint="Текущие данные будут заменены — перед этим сохраним их автоматически">
-        <Button icon="upload" onClick={() => toasts.notImplemented('Восстановить из копии')}>
-          Восстановить…
+        <Button icon="upload" disabled={busy !== null} onClick={() => void pick()}>
+          {busy === 'pick' ? 'Проверка…' : 'Восстановить…'}
         </Button>
       </SettingRow>
-      <SettingRow title="Напоминать о копии" hint="В списке маршрутов, если копии больше N дней">
-        <select className="select setting-row__select" disabled defaultValue="7" aria-label="Напоминать о копии">
-          <option value="7">Каждые 7 дней</option>
+      <SettingRow title="Напоминать о копии" hint="В списке маршрутов, если копии нет дольше выбранного срока">
+        <select
+          className="select setting-row__select"
+          value={settings.backupReminderDays}
+          aria-label="Напоминать о копии"
+          onChange={event =>
+            void workspace
+              .saveSettings({ backupReminderDays: Number(event.target.value) })
+              .catch((reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+          }
+        >
+          {reminders.map(option => (
+            <option key={option.days} value={option.days}>
+              {option.title}
+            </option>
+          ))}
         </select>
       </SettingRow>
-      <Callout kind="warning">
-        Резервной копии ещё нет. Восстановить забытый пароль нельзя — после передачи приложения копии делает
-        организатор; храните их вне этого компьютера.
-      </Callout>
+      {state.ageDays === null ? (
+        <Callout kind="warning">
+          Резервной копии ещё нет. Восстановить забытый пароль нельзя — после передачи приложения копии делает
+          организатор; храните их вне этого компьютера.
+        </Callout>
+      ) : state.overdue ? (
+        <Callout kind="warning">
+          Последней копии {state.ageDays} {plural(state.ageDays, 'день', 'дня', 'дней')}. После передачи приложения
+          копии делает организатор — храните их вне этого компьютера.
+        </Callout>
+      ) : (
+        <Callout kind="info">
+          Храните копии вне этого компьютера. Пароль в копию не входит: после восстановления вход — по паролю того
+          компьютера, где копию восстановили.
+        </Callout>
+      )}
+      {candidate !== null && (
+        <Modal
+          title="Восстановить из копии?"
+          description={fileName(candidate.backup.path)}
+          onClose={() => setCandidate(null)}
+          dismissible={busy !== 'restore'}
+          width={480}
+          footer={
+            <>
+              <Button variant="ghost" data-initial-focus onClick={() => setCandidate(null)} disabled={busy === 'restore'}>
+                Отмена
+              </Button>
+              <Button variant="danger" icon="upload" onClick={() => void restore()} disabled={busy === 'restore'}>
+                {busy === 'restore' ? 'Восстановление…' : 'Заменить данные'}
+              </Button>
+            </>
+          }
+        >
+          <dl className="backup-compare">
+            <div>
+              <dt>В копии</dt>
+              <dd>{formatBackupContents(candidate.backup)}</dd>
+            </div>
+            <div>
+              <dt>Сейчас</dt>
+              <dd>{formatBackupContents(candidate.current)}</dd>
+            </div>
+          </dl>
+          <p className="muted">
+            Копия от {formatBackupDate(candidate.backup.createdAt)}
+            {candidate.backup.appVersion !== '' && `, MayTrail ${candidate.backup.appVersion}`}, {formatBytes(candidate.backup.bytes)}.
+          </p>
+          <Callout kind="warning">
+            Маршруты, архив и настройки будут заменены данными копии. Перед этим текущие данные сохранятся в папке
+            приложения — их можно будет вернуть так же, через «Восстановить…».
+          </Callout>
+          <p className="muted backup-note">Пароль входа, кэш подложек и данные OpenStreetMap этого компьютера не изменятся.</p>
+        </Modal>
+      )}
     </SettingsSectionBlock>
   )
 }

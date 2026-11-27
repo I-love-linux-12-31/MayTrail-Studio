@@ -292,3 +292,134 @@
   align-items: center;
   gap: 8px;
 }
+
+/* --- Работа без интернета: заблаговременная загрузка области ----------------- */
+
+.prefetch {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.prefetch__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefetch__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.prefetch__presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.prefetch__route {
+  width: 200px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.prefetch__bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.prefetch__zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prefetch__zoom-select {
+  width: 72px;
+}
+
+.prefetch__estimate,
+.prefetch__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.prefetch__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.prefetch__line--total {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.prefetch__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.prefetch__note {
+  font-size: 12px;
+}
+
+.progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.progress__bar {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.3s ease;
+}
+
+/* --- Резервная копия ------------------------------------------------------------ */
+
+.backup-path {
+  word-break: break-all;
+}
+
+.backup-compare {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.backup-compare > div {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 12px;
+}
+
+.backup-compare dt {
+  color: var(--muted);
+}
+
+.backup-compare dd {
+  margin: 0;
+}
+
+.backup-note {
+  margin-top: 10px;
+}
+

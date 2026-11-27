@@ -1,17 +1,13 @@
 import { useState } from 'react'
+import { exportFileName } from '@shared/exportNames'
+import type { RouteExportFormat } from '@shared/ipc'
 import type { Route } from '@shared/model'
 import type { VariantLayer } from '../../components/MapLayers'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout, LineSwatch, Modal, StatusPill } from '../../components/ui'
-import { formatKm, plural } from '../../lib/format'
+import { describeError, formatKm, plural } from '../../lib/format'
 
-// X1 · Экспорт вариантов (ФТ-11): выбор вариантов и форматов, каждый вариант —
-// отдельный файл. Каркас: запись файлов по этому диалогу появится вместе с
-// пакетным экспортом; одиночный экспорт уже работает из меню маршрута.
-
-type ExportFormat = 'gpx' | 'kml' | 'kmz'
-
-const FORMATS: { id: ExportFormat; title: string; hint: string }[] = [
+const FORMATS: { id: RouteExportFormat; title: string; hint: string }[] = [
   { id: 'gpx', title: 'GPX', hint: 'навигаторы, QGIS' },
   { id: 'kml', title: 'KML', hint: 'Google Earth, онлайн-карты' },
   { id: 'kmz', title: 'KMZ', hint: 'KML в архиве' }
@@ -35,21 +31,53 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
           (approved.length > 0 ? approved : variants).map(layer => layer.stats.variant.id)
       )
   )
-  const [formats, setFormats] = useState<Set<ExportFormat>>(() => new Set<ExportFormat>(['gpx', 'kml']))
+  const [formats, setFormats] = useState<Set<RouteExportFormat>>(() => new Set<RouteExportFormat>(['gpx', 'kml']))
   const [folder, setFolder] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function browse(): Promise<void> {
+    try {
+      const path = await window.maytrail.pickExportFolder()
+      if (path !== null) {
+        setFolder(path)
+        setError('')
+      }
+    } catch (reason) {
+      setError(describeError(reason))
+    }
+  }
+
+  async function save(): Promise<void> {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const paths = await window.maytrail.exportVariants({
+        routeId: route.id, variantIds: [...selected], formats: [...formats], folder
+      })
+      toasts.show({ kind: 'success', text: `Файлов сохранено: ${paths.length} · ${folder}` })
+      onClose()
+    } catch (reason) {
+      setError(describeError(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function toggle<T>(set: Set<T>, value: T, update: (next: Set<T>) => void): void {
     const next = new Set(set)
     if (next.has(value)) next.delete(value)
     else next.add(value)
     update(next)
+    setError('')
   }
 
   const chosen = variants.filter(layer => selected.has(layer.stats.variant.id))
   const files = chosen.flatMap(layer =>
-    FORMATS.filter(format => formats.has(format.id)).map(format => fileName(route, layer, format.id))
+    FORMATS.filter(format => formats.has(format.id)).map(format => exportFileName(route, layer.stats.letter, layer.stats.title, format.id))
   )
-  const drafts = chosen.filter(layer => layer.stats.variant.status !== 'approved')
+  const drafts = chosen.filter(layer => layer.stats.variant.status === 'draft')
 
   return (
     <Modal
@@ -57,19 +85,19 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
       description="Каждый вариант — отдельный файл. Название маршрута, год и вариант записываются в свойства трека."
       onClose={onClose}
       width={584}
-      footerNote="Одиночный файл уже можно сохранить: меню маршрута → «Экспорт…»"
+      dismissible={!busy}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Отмена
           </Button>
           <Button
             variant="primary"
             icon="download"
-            disabled={files.length === 0}
-            onClick={() => toasts.notImplemented('Экспорт нескольких вариантов')}
+            disabled={busy || files.length === 0 || !folder.trim()}
+            onClick={() => void save()}
           >
-            Экспортировать
+            {busy ? 'Сохранение…' : 'Экспортировать'}
           </Button>
         </>
       }
@@ -84,7 +112,7 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
               {variants.map(layer => (
                 <label key={layer.stats.variant.id} className="check-list__row">
                   <input
-                    type="checkbox"
+                    type="checkbox" disabled={busy}
                     checked={selected.has(layer.stats.variant.id)}
                     onChange={() => toggle(selected, layer.stats.variant.id, setSelected)}
                   />
@@ -104,7 +132,7 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
           <div className="format-cards">
             {FORMATS.map(format => (
               <label key={format.id} className={`format-card${formats.has(format.id) ? ' format-card--active' : ''}`}>
-                <input type="checkbox" checked={formats.has(format.id)} onChange={() => toggle(formats, format.id, setFormats)} />
+                <input type="checkbox" disabled={busy} checked={formats.has(format.id)} onChange={() => toggle(formats, format.id, setFormats)} />
                 <span>
                   <span className="format-card__title mono">{format.title}</span>
                   <span className="format-card__hint">{format.hint}</span>
@@ -120,10 +148,11 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
             <input
               className="input"
               placeholder="Выберите папку для файлов"
+              disabled={busy}
               value={folder}
-              onChange={event => setFolder(event.target.value)}
+              onChange={event => { setFolder(event.target.value); setError('') }}
             />
-            <Button icon="folderOpen" onClick={() => toasts.notImplemented('Выбор папки')}>
+            <Button icon="folderOpen" disabled={busy} onClick={() => void browse()}>
               Обзор…
             </Button>
           </div>
@@ -132,7 +161,7 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
         {files.length > 0 && (
           <div className="file-preview">
             <div className="section-label">
-              Будут созданы {files.length} {plural(files.length, 'файл', 'файла', 'файлов')}
+              К сохранению: {files.length} {plural(files.length, 'файл', 'файла', 'файлов')}
             </div>
             {files.map(file => (
               <div key={file} className="mono">
@@ -141,6 +170,8 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
             ))}
           </div>
         )}
+
+        {error && <p role="alert" className="text-danger">{error}</p>}
 
         {drafts.length > 0 && (
           <Callout kind="warning">
@@ -151,16 +182,4 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
       </div>
     </Modal>
   )
-}
-
-/** «Майская прогулка 2027», вариант A «Северный» → «МП-2027_A_Северный.gpx». */
-function fileName(route: Route, layer: VariantLayer, extension: ExportFormat): string {
-  const abbreviation = route.name
-    .split(/\s+/)
-    .filter(word => /^\p{L}/u.test(word))
-    .map(word => word[0].toUpperCase())
-    .join('')
-  const title = layer.stats.title.trim().replace(/\s+/g, '-')
-  const name = `${abbreviation || 'Маршрут'}-${route.year}_${layer.stats.letter}_${title}.${extension}`
-  return name.replace(/[/\\:*?"<>|]/g, '_')
 }

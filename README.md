@@ -40,3 +40,7 @@ npm run dist:linux      # Linux x64: AppImage, deb, tar.gz
 ## Интерфейс
 
 Каркас экранов по макетам и вход по паролю — [docs/UI.md](docs/UI.md).
+
+## Резервная копия
+
+Сохранение и восстановление всех маршрутов, архива и настроек одним файлом — [docs/BACKUP.md](docs/BACKUP.md).

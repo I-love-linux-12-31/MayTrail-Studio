@@ -2,7 +2,7 @@
   "name": "maytrail-studio",
   "productName": "MayTrail Studio",
   "desktopName": "maytrail-studio.desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Приложение для разработки маршрутов «Майской прогулки»",
   "license": "BSD-3-Clause",
   "author": "MayTrail Studio Team",
@@ -17,8 +17,8 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "test": "electron-vite build --config tests/electron.vite.config.ts --ignoreConfigWarning && electron node_modules/.cache/maytrail-tests/routes.test.cjs && electron node_modules/.cache/maytrail-tests/auth.test.cjs",
+    "dev": "electron-vite dev --watch",
+    "test": "electron-vite build --config tests/electron.vite.config.ts --ignoreConfigWarning && electron node_modules/.cache/maytrail-tests/routes.test.cjs && electron node_modules/.cache/maytrail-tests/auth.test.cjs && electron node_modules/.cache/maytrail-tests/backup.test.cjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",

@@ -1,4 +1,5 @@
 import type { Variant, VariantSegment, VariantStatus } from '@shared/model'
+import { variantSteps } from '@shared/variantPath'
 import { openDatabase } from '../database'
 
 // Доступ к вариантам маршрута и их упорядоченным спискам участков.
@@ -96,29 +97,29 @@ export function approveVariant(routeId: number, variantId: number): Variant | un
 
 // --- VariantSegment ---------------------------------------------------------
 
-interface VariantSegmentRow {
-  variant_id: number
-  segment_id: number
-  position: number
-}
-
-function mapVariantSegment(row: VariantSegmentRow): VariantSegment {
-  return { variantId: row.variant_id, segmentId: row.segment_id, position: row.position }
-}
-
+/** У прежних записей направление восстанавливается по соседям. Для одиночного
+ * участка и кольца сохраняем направление обхода отдельно для каждого варианта. */
 export function listVariantSegments(variantId: number): VariantSegment[] {
-  const rows = openDatabase()
-    .prepare('SELECT * FROM variant_segment WHERE variant_id = ? ORDER BY position')
-    .all(variantId) as VariantSegmentRow[]
-  return rows.map(mapVariantSegment)
+  const rows = openDatabase().prepare(`
+    SELECT s.id, s.start_node_id AS startNodeId, s.end_node_id AS endNodeId, vs.position, vs.reversed
+    FROM variant_segment vs JOIN segment s ON s.id = vs.segment_id
+    WHERE vs.variant_id = ? ORDER BY vs.position
+  `).all(variantId) as { id: number; startNodeId: number; endNodeId: number; position: number; reversed: number }[]
+  const steps = variantSteps(rows, rows.filter(row => row.reversed).map(row => row.id))
+  return rows.map((row, i) => ({ variantId, segmentId: row.id, position: row.position, reversed: steps[i].reverse }))
+}
+
+export function reversedSegmentIds(links: readonly VariantSegment[]): number[] {
+  return links.filter(link => link.reversed).map(link => link.segmentId)
 }
 
 /** Заменяет упорядоченный список участков варианта (ФТ-04). Позиции — от 0. */
-export function setVariantSegments(variantId: number, segmentIds: number[]): void {
+export function setVariantSegments(variantId: number, segmentIds: number[], reversedIds: readonly number[] = []): void {
   const db = openDatabase()
+  const reversed = new Set(reversedIds)
   db.transaction(() => {
     db.prepare('DELETE FROM variant_segment WHERE variant_id = ?').run(variantId)
-    const insert = db.prepare('INSERT INTO variant_segment (variant_id, segment_id, position) VALUES (?, ?, ?)')
-    segmentIds.forEach((segmentId, position) => insert.run(variantId, segmentId, position))
+    const insert = db.prepare('INSERT INTO variant_segment (variant_id, segment_id, position, reversed) VALUES (?, ?, ?, ?)')
+    segmentIds.forEach((id, position) => insert.run(variantId, id, position, Number(reversed.has(id))))
   })()
 }

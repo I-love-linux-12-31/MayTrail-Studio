@@ -1,5 +1,6 @@
+import { variantLines, variantSteps } from '@shared/variantPath'
 import type { AppSettings, RouteDetails, SegmentDetails, VariantDetails } from '@shared/ipc'
-import { SURFACES, type LineString, type Position, type Surface } from '@shared/model'
+import { SURFACES, type LineString, type Surface } from '@shared/model'
 import { variantLetter } from './format'
 
 // Расчёты для показа варианта (ФТ-07, ФТ-08): длины участков, протяжённость по
@@ -49,11 +50,13 @@ export interface SegmentStats {
   meters: SurfaceMeters
   /** Самое протяжённое покрытие участка — для подписи в списке. */
   mainSurface: Surface
-  /** Покрытие задано вручную хотя бы на части участка. */
-  manualSurface: boolean
+  mixedSurface: boolean
+  surfaceSource: string
+  reversed: boolean
 }
 
 export interface NodeTime {
+  prefixLength: number
   nodeId: number
   label: string
   shortLabel: string
@@ -90,6 +93,13 @@ export function surfaceMeters(segment: SegmentDetails): SurfaceMeters {
   return meters
 }
 
+function surfaceSourceLabel(segment: SegmentDetails): string {
+  const sources = new Set(segment.surfaces.map(f => f.source))
+  if (sources.size > 1) return 'OSM и вручную'
+  if (sources.has('manual')) return 'вручную'
+  return sources.has('osm') ? 'из OSM' : 'нет данных'
+}
+
 export function hoursFor(meters: SurfaceMeters, speeds: Speeds): number {
   return SURFACES.reduce((sum, surface) => sum + meters[surface] / 1000 / speeds[surface], 0)
 }
@@ -111,42 +121,38 @@ export function computeVariantStats(
     .filter((segment): segment is SegmentDetails => segment !== undefined)
 
   // Узлы по ходу варианта: участок может быть пройден в обратную сторону.
-  const nodeIds: number[] = []
-  for (const segment of ordered) {
-    const previous = nodeIds[nodeIds.length - 1]
-    if (previous === undefined) {
-      nodeIds.push(segment.startNodeId, segment.endNodeId)
-    } else {
-      nodeIds.push(previous === segment.endNodeId ? segment.startNodeId : segment.endNodeId)
-    }
-  }
-  const nodeLabels = nodeIds.map((_, position) => labelForNode(position, nodeIds.length))
-
+  const steps = variantSteps(ordered, variant.reversedSegmentIds)
+  const nodeCount = steps.length + steps.filter(step => step.beginsPart).length
   const meters = emptyMeters()
   const nodes: NodeTime[] = []
   let distanceM = 0
   let hours = 0
-  if (nodeIds.length > 0) {
-    nodes.push({ nodeId: nodeIds[0], ...nodeLabels[0], distanceM: 0, hours: 0 })
+  function visit(nodeId: number, prefixLength: number): void {
+    nodes.push({ nodeId, prefixLength, ...labelForNode(nodes.length, nodeCount), distanceM, hours })
   }
 
   const segments = ordered.map((segment, position): SegmentStats => {
+    const step = steps[position]
+    if (step.beginsPart) visit(step.start, position)
+    const fromLabel = nodes[nodes.length - 1].shortLabel
     const segmentMeters = surfaceMeters(segment)
     const segmentHours = hoursFor(segmentMeters, speeds)
     for (const surface of SURFACES) meters[surface] += segmentMeters[surface]
     distanceM += segment.lengthM
     hours += segmentHours
-    nodes.push({ nodeId: nodeIds[position + 1], ...nodeLabels[position + 1], distanceM, hours })
+    visit(step.end, position + 1)
     return {
       segment,
       number: position + 1,
-      fromLabel: nodeLabels[position].shortLabel,
-      toLabel: nodeLabels[position + 1].shortLabel,
+      fromLabel,
+      toLabel: nodes[nodes.length - 1].shortLabel,
       lengthM: segment.lengthM,
       hours: segmentHours,
       meters: segmentMeters,
       mainSurface: mainSurfaceOf(segmentMeters),
-      manualSurface: segment.surfaces.some(fragment => fragment.source === 'manual')
+      mixedSurface: SURFACES.filter(type => segmentMeters[type] > 0).length > 1,
+      surfaceSource: surfaceSourceLabel(segment),
+      reversed: step.reverse
     }
   })
 
@@ -160,7 +166,7 @@ export function computeVariantStats(
     hours,
     meters,
     nodes,
-    offTrailM: ordered.filter(segment => segment.doNotSnap).reduce((sum, segment) => sum + segment.lengthM, 0),
+    offTrailM: ordered.filter(segment => details.route.doNotSnap || segment.doNotSnap).reduce((sum, segment) => sum + segment.lengthM, 0),
     outdatedCount: ordered.filter(segment => segment.state === 'snap_outdated').length
   }
 }
@@ -205,19 +211,6 @@ export function resolveCssColor(css: string): string {
  * Линия варианта целиком: участки по порядку, участок, пройденный в обратную
  * сторону, разворачивается; стыковая точка добавляется один раз.
  */
-export function variantGeometry(stats: VariantStats): LineString | null {
-  const coordinates: Position[] = []
-  stats.segments.forEach((segment, index) => {
-    let points = segment.segment.geometry.coordinates
-    const nextNodeId = stats.nodes[index + 1]?.nodeId
-    if (nextNodeId !== undefined && segment.segment.startNodeId === nextNodeId && segment.segment.endNodeId !== nextNodeId) {
-      points = [...points].reverse()
-    }
-    for (const point of points) {
-      const previous = coordinates[coordinates.length - 1]
-      if (previous !== undefined && previous[0] === point[0] && previous[1] === point[1]) continue
-      coordinates.push(point)
-    }
-  })
-  return coordinates.length >= 2 ? { type: 'LineString', coordinates } : null
+export function variantGeometry(stats: VariantStats): LineString[] {
+  return variantLines(stats.segments.map(s => s.segment), stats.variant.reversedSegmentIds)
 }

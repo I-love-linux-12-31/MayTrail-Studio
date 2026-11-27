@@ -1,6 +1,9 @@
+import { OSM_ROADS_MIN_ZOOM, type District } from '@shared/osm'
 import type { RouteSummary } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useMap } from '../../components/MapView'
+import { Button } from '../../components/ui'
 
 // Слои и подложки (ФТ-01, макет E9): выбор подложки, архивный трек поверх,
 // скрытые варианты пунктиром, яркость подложки.
@@ -24,7 +27,24 @@ export const BASEMAP_TITLE: Record<TileLayer, string> = {
   yandex_sat: 'Спутник Яндекс'
 }
 
+export function BasemapSwitch({ layer, onLayer, children }: {
+  layer: TileLayer
+  onLayer: (layer: TileLayer) => void
+  children?: ReactNode
+}) {
+  return <div className="basemap-switch floating" role="group" aria-label="Подложка карты">
+    {BASEMAPS.map(({ id }) => (
+      <button key={id} type="button" aria-pressed={layer === id}
+        className={`basemap-switch__item${layer === id ? ' basemap-switch__item--active' : ''}`}
+        onClick={() => onLayer(id)}>{BASEMAP_SHORT[id]}</button>
+    ))}
+    {children}
+  </div>
+}
+
 interface LayerPanelProps {
+  showRoads: boolean
+  onRoads: (show: boolean) => void
   layer: TileLayer
   onLayer: (layer: TileLayer) => void
   /** Слои, отключённые после сбоя сети (5.3 ТЗ). */
@@ -32,15 +52,20 @@ interface LayerPanelProps {
   archive: RouteSummary[]
   archiveTrackId: number | null
   onArchiveTrack: (routeId: number | null) => void
+  showSegmentLabels: boolean
+  onSegmentLabels: (show: boolean) => void
   showHiddenDashed: boolean
   onShowHiddenDashed: (value: boolean) => void
   brightness: number
   onBrightness: (value: number) => void
+  /** Подготовить видимую область к работе без интернета. */
+  onPrefetchArea?: (area: District) => void
   onClose: () => void
 }
 
 export function LayerPanel(props: LayerPanelProps) {
   const panelRef = useRef<HTMLElement>(null)
+  const { map } = useMap()
   const onCloseRef = useRef(props.onClose)
   onCloseRef.current = props.onClose
 
@@ -85,8 +110,8 @@ export function LayerPanel(props: LayerPanelProps) {
       <div className="layer-panel__divider" />
       <div className="section-label">Слои</div>
       <div className="layer-panel__group">
-        <label className="check-row is-disabled" title="Появится вместе с загрузкой данных OSM (ФТ-13)">
-          <input type="checkbox" disabled />
+        <label className="check-row" title={`Локальные тропы и дороги видны с уровня приближения ${OSM_ROADS_MIN_ZOOM}`}>
+          <input type="checkbox" checked={props.showRoads} onChange={e => props.onRoads(e.target.checked)} />
           Тропы и дороги OSM
         </label>
         <div className="check-row layer-panel__archive">
@@ -113,8 +138,8 @@ export function LayerPanel(props: LayerPanelProps) {
             ))}
           </select>
         </div>
-        <label className="check-row is-disabled" title="Появится вместе с редактором участков">
-          <input type="checkbox" disabled />
+        <label className="check-row">
+          <input type="checkbox" checked={props.showSegmentLabels} onChange={e => props.onSegmentLabels(e.target.checked)} />
           Подписи участков (длина, время)
         </label>
         <label className="check-row">
@@ -128,6 +153,9 @@ export function LayerPanel(props: LayerPanelProps) {
       </div>
 
       <div className="layer-panel__divider" />
+      <div className="binding-legend" aria-label="Обозначения участков">
+        <span>Привязан к тропе</span><span>Без привязки</span>
+      </div>
       <div className="layer-panel__brightness">
         <span>Яркость подложки</span>
         <span className="mono muted">{Math.round(props.brightness * 100)} %</span>
@@ -141,6 +169,17 @@ export function LayerPanel(props: LayerPanelProps) {
         aria-label="Яркость подложки"
         onChange={event => props.onBrightness(Number(event.target.value) / 100)}
       />
+      {props.onPrefetchArea && map && (
+        <>
+          <div className="layer-panel__divider" />
+          <Button small icon="download" onClick={() => {
+            const bounds = map.getBounds()
+            props.onPrefetchArea?.({ minLat: bounds.getSouth(), minLng: bounds.getWest(), maxLat: bounds.getNorth(), maxLng: bounds.getEast() })
+          }}>
+            Сохранить область для работы без сети…
+          </Button>
+        </>
+      )}
     </section>
   )
 }

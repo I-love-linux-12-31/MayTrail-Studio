@@ -1,13 +1,20 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
+import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAlignment'
+import type { WayEdge } from './magneticLine'
+import type { ArchiveShift } from './archiveShift'
+import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
+import type { AreaPrefetchEstimate, AreaPrefetchRequest, AreaPrefetchStatus, TrailCacheScope, TrailCacheStats } from './offline'
 import type { AuthResult, AuthStatus } from './auth'
 import type {
   LineString,
   Node,
+  Position,
   Route,
   Segment,
   SegmentSurface,
+  Surface,
   Settings,
   TileLayer,
   Variant,
@@ -16,23 +23,58 @@ import type {
 
 export const IpcChannel = {
   GetAppInfo: 'app:get-info',
+  OsmStatus: 'osm:status',
+  OsmDownload: 'osm:download',
+  OsmStop: 'osm:stop',
+  OsmLines: 'osm:lines',
+  OsmLinesChanged: 'osm:lines-changed',
+  OsmSearch: 'osm:search',
+  OsmSearchProgress: 'osm:search-progress',
+  OsmSearchCancel: 'osm:search-cancel',
+  OsmCacheStats: 'osm:cache-stats',
+  OsmCacheClear: 'osm:cache-clear',
+  OfflineEstimate: 'offline:estimate',
+  OfflineStart: 'offline:start',
+  OfflineStop: 'offline:stop',
+  OfflineStatus: 'offline:status',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
   AuthLogin: 'auth:login',
   AuthLock: 'auth:lock',
   AuthChangePassword: 'auth:change-password',
   GpxPickFiles: 'gpx:pick-files',
+  GpxInspect: 'gpx:inspect',
+  GpxSaveReport: 'gpx:save-report',
   GpxImportFiles: 'gpx:import-files',
+  RoutesOpenEditor: 'routes:open-editor',
+  RoutesEditSegment: 'routes:edit-segment',
+  RoutesManage: 'routes:manage',
+  RoutesVariant: 'routes:variant',
+  RoutesPreviewDeleteNode: 'routes:preview-delete-node',
+  RoutesDeleteNode: 'routes:delete-node',
+  RoutesMoveNode: 'routes:move-node',
+  RoutesHistory: 'routes:history',
+  RoutesCreate: 'routes:create',
+  RoutesDrawLine: 'routes:draw-line',
   RoutesList: 'routes:list',
   RoutesOverview: 'routes:overview',
   RoutesDetails: 'routes:details',
   RoutesTrack: 'routes:track',
+  ArchiveTrack: 'archive:track',
+  ArchiveShift: 'archive:shift',
+  ArchiveSave: 'archive:save',
   RoutesExport: 'routes:export',
+  RoutesExportFolder: 'routes:export-folder',
+  RoutesExportVariants: 'routes:export-variants',
   TilesGet: 'tiles:get',
   TilesCacheStats: 'tiles:cache-stats',
   TilesCacheClear: 'tiles:cache-clear',
   SettingsGet: 'settings:get',
-  SettingsUpdate: 'settings:update'
+  SettingsUpdate: 'settings:update',
+  BackupSave: 'backup:save',
+  BackupPick: 'backup:pick',
+  BackupRestore: 'backup:restore',
+  BackupReveal: 'backup:reveal'
 } as const
 
 export interface AppInfo {
@@ -50,6 +92,7 @@ export interface AppInfo {
 
 /** Файл, выбранный в диалоге импорта GPX. */
 export interface GpxPickedFile {
+  trackYear: number | null
   /** Полный путь на диске — возвращается в основном процесс при импорте. */
   path: string
   /** Имя файла с расширением — для показа пользователю. */
@@ -68,12 +111,14 @@ export interface GpxRouteReport {
   imported: boolean
   /** Причина пропуска; для загруженных — null. */
   error: string | null
-  /** Геометрия загруженного маршрута: renderer показывает её на карте для проверки. */
-  geometry: LineString | null
 }
+
+export type GpxDestination = 'archive' | 'work'
 
 /** Строка отчёта по одному файлу. */
 export interface GpxFileReport {
+  destination: GpxDestination
+  year: number
   fileName: string
   /** Ошибка уровня файла (повреждён, не GPX, нет треков); тогда routes пуст. */
   error: string | null
@@ -121,6 +166,37 @@ export interface SegmentDetails extends Segment {
 /** Вариант с упорядоченным списком участков. */
 export interface VariantDetails extends Variant {
   segmentIds: number[]
+  reversedSegmentIds: number[]
+}
+
+export type VariantAction =
+  | { kind: 'approve'; previousId: number | null }
+  | { kind: 'rename'; name: string }
+  | { kind: 'duplicate' | 'archive' | 'delete' }
+
+export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
+
+export type BranchAnchor =
+  | { variantId: number; nodeId: number; index: number; extend?: true }
+  | { variantId: number; segmentId: number; edgeIndex: number; expected: Position[] }
+
+export interface NewRouteRequest {
+  archiveFrom?: number
+  copyFrom?: number
+  name: string
+  year: number
+  doNotSnap: boolean
+}
+
+export interface DrawLineRequest {
+  confirmedVariantId?: number
+  edges?: (WayEdge | null)[]
+  endNodeId?: number
+  endVariantId?: number
+  branch?: BranchAnchor
+  routeId: number
+  existingVariantCount: number
+  points: Position[]
 }
 
 /** Полная структура маршрута для редактора: узлы, участки, варианты. */
@@ -131,17 +207,60 @@ export interface RouteDetails {
   variants: VariantDetails[]
 }
 
-/** Геометрия маршрута, собранная из его вариантов/участков для показа и экспорта. */
+export interface NodeDeletionPreview {
+  before: LineString[]
+  after: LineString[]
+  version: string
+}
+
+export interface EditorDetails extends RouteDetails {
+  history: { undo: number | null; redo: number | null }
+}
+
+export type VertexEdit =
+  | { kind: 'insert' | 'move'; index: number; point: Position }
+  | { kind: 'remove'; index: number }
+
+export type SegmentEdit =
+  | VertexEdit
+  | { kind: 'applySnap'; candidate: SnapCandidate }
+  | { kind: 'resetOsmSurface'; expectedSurfaceIds: number[] }
+  | { kind: 'doNotSnap'; value: boolean }
+  | { kind: 'surface'; surface: Surface; range?: [number, number]; expectedSurfaceIds: number[]; confirmedVariantId?: number }
+  | { kind: 'split'; index: number; point: Position }
+  | { kind: 'shift'; offset: Position }
+  | { kind: 'deleteSegment' }
+
+export type SegmentEditRequest = SegmentEdit & {
+  confirmedVariantId?: number
+  routeId: number
+  variantId: number | null
+  segmentId: number
+  expected: Position[]
+}
+
+export interface ArchiveTrackSnapshot {
+  details: RouteDetails
+  version: string
+}
+
+/** Геометрия маршрута для показа и экспорта. */
 export interface RouteTrack {
   routeId: number
-  /** null — у маршрута нет ни одного участка. */
-  geometry: LineString | null
+  lines: LineString[]
 }
 
 /** Формат экспорта маршрута (ФТ-11): GPX, KML или KMZ. */
 export type RouteExportFormat = 'gpx' | 'kml' | 'kmz'
 
-/** Результат экспорта: путь записанного файла; null — выбор места отменён. */
+export interface VariantExportRequest {
+  routeId: number
+  folder: string
+  variantIds: number[]
+  formats: RouteExportFormat[]
+}
+
+/** Результат одиночного экспорта, null при отмене выбора файла. */
 export interface RouteExportResult {
   path: string | null
 }
@@ -156,7 +275,7 @@ export interface RouteExportResult {
  */
 export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
-  | { ok: false; reason: 'miss' | 'network' }
+  | { ok: false; reason: 'miss' | 'network'; message?: string }
 
 /** Статистика кэша одного слоя подложки (ФТ-15). */
 export interface TileLayerStats {
@@ -191,8 +310,40 @@ export type AppSettingsPatch = Partial<
     | 'alignToleranceM'
     | 'tileCacheLimitMb'
     | 'autoFallbackOsm'
+    | 'suggestResnap'
+    | 'backupReminderDays'
   >
 >
+
+// --- Резервная копия (ФТ-14) -------------------------------------------------
+
+/** Что лежит в копии или в текущей базе: маршруты в работе и архивные треки. */
+export interface BackupContents {
+  routes: number
+  archiveRoutes: number
+}
+
+/** Файл резервной копии: где лежит, когда и какой версией сделан, что содержит. */
+export interface BackupInfo extends BackupContents {
+  path: string
+  bytes: number
+  /** Время создания копии, UTC в формате datetime('now'). */
+  createdAt: string
+  /** Версия MayTrail, сохранившая копию. */
+  appVersion: string
+}
+
+/** Выбранная для восстановления копия и то, что она заменит. */
+export interface BackupRestoreCandidate {
+  backup: BackupInfo
+  current: BackupContents
+}
+
+export interface BackupRestoreResult {
+  restored: BackupInfo
+  /** Автоматическая копия данных, бывших до восстановления. */
+  safetyCopy: string
+}
 
 /**
  * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
@@ -200,6 +351,24 @@ export type AppSettingsPatch = Partial<
  * основным процессом (ФТ-12).
  */
 export interface MayTrailApi {
+  osmLines(bounds: District): Promise<OsmMapLines>
+  onOsmLinesChanged(callback: () => void): () => void
+  osmStatus(): Promise<OsmDownloadStatus>
+  downloadOsm(district: District): Promise<OsmDownloadStatus>
+  stopOsm(): Promise<OsmDownloadStatus>
+  findSnap(segmentId: number, requestId?: string, progress?: (value: SnapProgress) => void): Promise<SnapCandidate[]>
+  cancelSnap(requestId: string): Promise<void>
+  /** Состав кэша троп для привязки: район, подгруженное вне района, незавершённая загрузка. */
+  getTrailCacheStats(): Promise<TrailCacheStats>
+  /** Очищает кэш троп: outside — подгруженное вне района, all — все данные OSM. */
+  clearTrailCache(scope: TrailCacheScope): Promise<TrailCacheStats>
+  /** Сколько троп и тайлов нужно загрузить для области и можно ли начать. */
+  estimateAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchEstimate>
+  /** Запускает заблаговременную загрузку области в фоне. */
+  startAreaPrefetch(request: AreaPrefetchRequest): Promise<AreaPrefetchStatus>
+  stopAreaPrefetch(): Promise<AreaPrefetchStatus>
+  areaPrefetchStatus(): Promise<AreaPrefetchStatus>
+
   getAppInfo(): Promise<AppInfo>
   /** Задан ли пароль и выполнен ли вход (ФТ-12). */
   getAuthStatus(): Promise<AuthStatus>
@@ -212,9 +381,21 @@ export interface MayTrailApi {
   /** Смена пароля (настройки): нужен верный текущий пароль. */
   changePassword(currentPassword: string, newPassword: string): Promise<AuthResult>
   /** Открывает диалог выбора GPX-файлов (можно несколько); null — выбор отменён. */
-  pickGpxFiles(): Promise<GpxPickedFile[] | null>
-  /** Импортирует файлы как архивные маршруты года year, возвращает отчёт импорта. */
-  importGpxFiles(paths: string[], year: number): Promise<GpxImportReport>
+  inspectGpxPaths(paths: string[]): Promise<GpxPickedFile[]>
+  saveGpxReport(text: string): Promise<boolean>
+  pickGpxFiles(folder?: boolean): Promise<GpxPickedFile[] | null>
+  /** При отсутствии назначения сохраняет маршруты в архив. */
+  importGpxFiles(paths: string[], year: number, destination?: GpxDestination): Promise<GpxImportReport>
+  createEmptyRoute(request: NewRouteRequest): Promise<number>
+  drawRouteLine(request: DrawLineRequest): Promise<EditorDetails & { drawnVariantId: number }>
+  openRouteEditor(routeId: number): Promise<EditorDetails>
+  manageVariant(routeId: number, variantId: number, action: VariantAction): Promise<EditorDetails>
+  previewDeleteNode(routeId: number, nodeId: number, from: Position, variantId: number): Promise<NodeDeletionPreview>
+  deleteRouteNode(routeId: number, nodeId: number, from: Position, variantId: number, version?: string, confirmedVariantId?: number): Promise<EditorDetails>
+  moveRouteNode(routeId: number, nodeId: number, from: Position, to: Position, confirmedVariantId?: number): Promise<EditorDetails>
+  manageRoute(routeId: number, action: RouteAction): Promise<void>
+  editSegment(request: SegmentEditRequest): Promise<EditorDetails & { snapResult?: { segmentId: number; snappedM: number; totalM: number } }>
+  replayRouteEdit(routeId: number, direction: 'undo' | 'redo', id: number): Promise<EditorDetails>
   /** Все маршруты базы (архивные и текущие), упорядочены по году и названию. */
   listRoutes(): Promise<Route[]>
   /** Сводка всех маршрутов (варианты, длины) — для списка и архива по годам. */
@@ -222,12 +403,18 @@ export interface MayTrailApi {
   /** Узлы, участки и варианты маршрута — для редактора. */
   getRouteDetails(routeId: number): Promise<RouteDetails>
   /** Геометрия одного маршрута для показа на карте. */
+  getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
+  findArchiveMatch(request: ArchiveSearch, token: string): Promise<ArchiveCandidate[]>
+  saveArchiveEdits(routeId: number, version: string, edits: ArchiveEdits): Promise<ArchiveTrackSnapshot>
+  shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,
    * формат определяется по расширению выбранного имени файла.
    */
   exportRoute(routeId: number): Promise<RouteExportResult>
+  pickExportFolder(): Promise<string | null>
+  exportVariants(request: VariantExportRequest): Promise<string[]>
   /** Тайл подложки: кэш на диске, при промахе — загрузка и запись в кэш. */
   getTile(layer: TileLayer, z: number, x: number, y: number): Promise<TileResult>
   /** Статистика кэша тайлов по слоям — для настроек (ФТ-15). */
@@ -238,4 +425,12 @@ export interface MayTrailApi {
   getSettings(): Promise<AppSettings>
   /** Частичное обновление настроек (набор полей ограничен в основном процессе). */
   updateSettings(patch: AppSettingsPatch): Promise<AppSettings>
+  /** Сохраняет резервную копию в выбранный файл; null — выбор файла отменён. */
+  saveBackup(): Promise<BackupInfo | null>
+  /** Выбор и проверка файла копии перед восстановлением; null — выбор отменён. */
+  pickBackup(): Promise<BackupRestoreCandidate | null>
+  /** Заменяет маршруты, архив и настройки данными копии; текущие данные сохраняются автоматически. */
+  restoreBackup(path: string): Promise<BackupRestoreResult>
+  /** Показывает файл копии в папке (только копии, сделанные приложением). */
+  revealBackup(path: string): Promise<void>
 }

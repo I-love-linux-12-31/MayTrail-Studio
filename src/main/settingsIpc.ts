@@ -12,6 +12,9 @@ import { enforceCacheLimit } from './tiles/diskCache'
 /** Границы лимита кэша тайлов, МБ; 0 — кэш не ограничен (ФТ-15). */
 const MAX_CACHE_LIMIT_MB = 1_000_000
 
+/** Напоминание о резервной копии — не реже раза в год; 0 — не напоминать (ФТ-14). */
+const MAX_BACKUP_REMINDER_DAYS = 365
+
 /** Границы числовых настроек, которые можно менять из интерфейса. */
 const NUMBER_LIMITS = {
   // Скорости по типам покрытия, км/ч (ФТ-08, ФТ-13).
@@ -65,11 +68,22 @@ function parseSettingsPatch(patch: unknown): AppSettingsPatch {
   if (source.tileCacheLimitMb !== undefined) {
     result.tileCacheLimitMb = parseCacheLimitMb(source.tileCacheLimitMb)
   }
+  if (source.suggestResnap !== undefined) {
+    if (typeof source.suggestResnap !== 'boolean') throw new Error('Некорректная настройка перепривязки')
+    result.suggestResnap = source.suggestResnap
+  }
   if (source.autoFallbackOsm !== undefined) {
     if (typeof source.autoFallbackOsm !== 'boolean') {
       throw new Error('Некорректное значение настройки: autoFallbackOsm')
     }
     result.autoFallbackOsm = source.autoFallbackOsm
+  }
+  if (source.backupReminderDays !== undefined) {
+    const days = source.backupReminderDays
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 0 || days > MAX_BACKUP_REMINDER_DAYS) {
+      throw new Error(`Напоминание о копии: целое число дней от 0 до ${MAX_BACKUP_REMINDER_DAYS}`)
+    }
+    result.backupReminderDays = days
   }
   return result
 }

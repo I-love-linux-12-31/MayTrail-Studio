@@ -62,14 +62,21 @@ runMigrations(db)
 | `id` | INTEGER PK | всегда 1 |
 | `speed_asphalt` / `speed_ground` / `speed_trail` / `speed_unknown` | REAL | скорости по типам покрытия, км/ч |
 | `snap_tolerance_m` | REAL | допуск привязки к тропам, м (по умолч. 25) |
+| `suggest_resnap` | INTEGER 0/1 | предлагать перепривязку после сдвига узла |
 | `align_tolerance_m` | REAL | допуск выравнивания архива, м (по умолч. 30) |
 | `district_min_lat` … `district_max_lng` | REAL | границы района для выгрузки OSM |
 | `tile_cache_limit_mb` | INTEGER | лимит кэша подложек, МБ (по умолч. 2048 = 2 ГБ; 0 — без ограничения) |
 | `auto_fallback_osm` | INTEGER 0/1 | авто-переключение на OSM при недоступности подложки (5.3 ТЗ; по умолч. 1) |
+| `backup_reminder_days` | INTEGER | напоминание о резервной копии, дней (по умолч. 7; 0 — не напоминать) |
+| `last_backup_at`, `last_backup_path`, `last_backup_bytes` | TEXT / TEXT / INTEGER NULL | последняя копия, сохранённая с этого компьютера (ФТ-14) |
 | `password_hash`, `password_salt` | TEXT | пароль входа (ФТ-12), `NULL` — без пароля |
 
 Колонка `yandex_api_key` (миграция v2) удалена в миграции v3 вместе со слоем
 «Яндекс (схема)» — ключ больше не нужен ни одному слою.
+
+Колонки резервной копии добавлены миграцией v10. Пароль и `last_backup_*`
+относятся к компьютеру: в резервную копию они не попадают и при
+восстановлении не меняются (`docs/BACKUP.md`).
 
 ### `route` — маршрут
 
@@ -108,6 +115,7 @@ runMigrations(db)
 | `geometry` | TEXT | GeoJSON `LineString` |
 | `length_m` | REAL NULL | длина в метрах (ФТ-07) |
 | `do_not_snap` | INTEGER 0/1 | «не привязывать» для участка |
+| `osm_way_id` | TEXT NULL | идентификатор дороги, выбранной при привязке |
 | `state` | TEXT CHECK | `snapped` / `not_snapped` / `snap_outdated` / `not_matched` |
 | `created_at`, `updated_at` | TEXT | |
 
@@ -157,6 +165,7 @@ WHERE status = 'approved'` гарантирует «один утверждён�
 | `variant_id` | INTEGER FK → `variant.id` CASCADE | часть PK |
 | `segment_id` | INTEGER FK → `segment.id` CASCADE | часть PK |
 | `position` | INTEGER | порядок от 0 |
+| `reversed` | INTEGER | направление обхода при неоднозначных концах, 1 — от конца участка к началу |
 
 `PRIMARY KEY (variant_id, segment_id)`, `UNIQUE (variant_id, position)` — участок
 входит в вариант один раз, позиции уникальны.
@@ -172,8 +181,12 @@ WHERE status = 'approved'` гарантирует «один утверждён�
 | `geometry` | TEXT | GeoJSON `LineString` |
 | `tags` | TEXT | сырые теги OSM (JSON), чтобы перемапить покрытие без повторной выгрузки |
 | `surface` | TEXT CHECK | тип покрытия, по умолч. `unknown` |
+| `for_editor` | INTEGER 0/1 | подгружена вне района: при привязке или заблаговременной загрузкой области |
+| `in_district` | INTEGER 0/1 | входит в снимок района; у дороги на границе района выставлены оба признака |
 
 Индекс: `idx_osm_way_osm_id (osm_id)`.
+Обновление района удаляет строки с `for_editor = 0`; очистка «вне района» —
+строки с `in_district = 0` (см. `docs/OFFLINE.md`).
 Пространственный индекс — `osm_way_rtree(id, min_lng, max_lng, min_lat, max_lat)`
 для поиска в пределах допуска привязки (ФТ-06).
 
@@ -186,11 +199,23 @@ WHERE status = 'approved'` гарантирует «один утверждён�
 | `id` | INTEGER PK | всегда 1 |
 | `loaded` | INTEGER 0/1 | данные загружены |
 | `updated_at` | TEXT NULL | время последней выгрузки |
+| `district` | TEXT NULL | границы загруженного района в JSON |
+
+### `osm_editor_cell` — проверенные ячейки вне района
+
+Одна колонка `cell` (PK): `gx,gy` — ячейка 1/50°, загруженная целиком;
+`fine:x,y` — ячейка 1/400° коридора участка. Для отмеченных ячеек привязка не
+запрашивает сеть (`docs/OFFLINE.md`).
+
+### `osm_download_part` — незавершённая загрузка
+
+По одному ответу на часть района. При продолжении приложение запрашивает оставшиеся части. После загрузки последней части оно заменяет дороги и очищает промежуточные записи в одной транзакции.
 
 ### `tile` — кэш подложек (ФТ-15)
 
 Файлы PNG/JPG лежат на диске, в БД — только метаданные для LRU-вытеснения и
-ограничения объёма. В резервную копию тайлы не входят.
+ограничения объёма. В резервную копию тайлы не входят, как и данные OSM
+(`osm_way`, `osm_meta`, `osm_editor_cell`, `osm_download_part`) — см. `docs/BACKUP.md`.
 
 | Колонка | Тип | Назначение |
 |---|---|---|
