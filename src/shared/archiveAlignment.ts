@@ -22,6 +22,25 @@ export interface ArchiveCandidate extends Pick<SnapCandidate, 'deviationM' | 'le
   osmId: string | null
 }
 
+/** Поиск пар участку по всему архиву: годы не выбираются. */
+export type WholeArchiveSearch = Omit<ArchiveSearch, 'year'>
+
+/** Лучшая пара участку в одном архивном треке. */
+export interface ArchivePair extends ArchiveCandidate {
+  year: number
+  /** Доля длины участка, для которой найдена пара: от 0 до 1. */
+  overlap: number
+  /** Среднее отклонение на совпавшей части, метры; deviationM — наибольшее. */
+  meanDeviationM: number
+}
+
+export interface WholeArchiveProgress {
+  checked: number
+  total: number
+  /** Пары, найденные после предыдущего сообщения. */
+  found: ArchivePair[]
+}
+
 export interface ArchiveEdits {
   nodes: Pick<Node, 'id' | 'lng' | 'lat'>[]
   segments: Pick<Segment, 'id' | 'geometry' | 'state' | 'osmWayId'>[]

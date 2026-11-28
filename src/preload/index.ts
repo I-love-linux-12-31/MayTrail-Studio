@@ -57,6 +57,18 @@ const api: MayTrailApi = {
   getRouteDetails: routeId => ipcRenderer.invoke(IpcChannel.RoutesDetails, { routeId }),
   getArchiveTrack: routeId => ipcRenderer.invoke(IpcChannel.ArchiveTrack, { routeId }),
   findArchiveMatch: (request, token) => ipcRenderer.invoke(IpcChannel.OsmSearch, request, token, 'archive'),
+  async searchWholeArchive(request, token, progress) {
+    const listener = (_event: Electron.IpcRendererEvent, sent: string, value: import('@shared/archiveAlignment').WholeArchiveProgress) => {
+      if (sent === token) progress(value)
+    }
+    ipcRenderer.on(IpcChannel.ArchiveSearchProgress, listener)
+    try {
+      return await ipcRenderer.invoke(IpcChannel.ArchiveSearchAll, request, token)
+    } finally {
+      ipcRenderer.removeListener(IpcChannel.ArchiveSearchProgress, listener)
+    }
+  },
+  cancelArchiveSearch: token => ipcRenderer.invoke(IpcChannel.ArchiveSearchCancel, token),
   saveArchiveEdits: (routeId, version, edits) => ipcRenderer.invoke(IpcChannel.ArchiveSave, { routeId, version, edits }),
   shiftArchiveTrack: (routeId, version, offset) => ipcRenderer.invoke(IpcChannel.ArchiveShift, { routeId, version, offset }),
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),

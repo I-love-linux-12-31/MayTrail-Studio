@@ -9,6 +9,7 @@ import { closeDatabase, getSqliteVersion, openDatabase } from './database'
 import { registerGpxIpc } from './gpx/gpxIpc'
 import { registerOfflineIpc, stopAreaPrefetch } from './offline/offlineIpc'
 import { registerRoutesIpc } from './routesIpc'
+import { registerArchiveSearchIpc } from './archiveSearchIpc'
 import { registerSettingsIpc } from './settingsIpc'
 import { registerTilesIpc } from './tiles/tilesIpc'
 
@@ -113,6 +114,7 @@ if (!app.requestSingleInstanceLock()) {
     osmWayChanges.addEventListener('change', () => mainWindow?.webContents.send(IpcChannel.OsmLinesChanged))
     registerOsmIpc()
     registerRoutesIpc()
+    registerArchiveSearchIpc()
     registerSettingsIpc()
     registerTilesIpc()
     registerOfflineIpc()

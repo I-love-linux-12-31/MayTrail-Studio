@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary, SegmentDetails, VertexEdit } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
-import { archiveEdits, editArchiveVertex, moveArchiveDraft, type ArchiveCandidate } from '@shared/archiveAlignment'
+import { archiveEdits, editArchiveVertex, moveArchiveDraft, type ArchiveCandidate, type ArchivePair } from '@shared/archiveAlignment'
 import { ArchiveMatchPanel } from './ArchiveMatchPanel'
+import { ArchiveSearchPanel } from './ArchiveSearchPanel'
 import { shiftedLine } from '@shared/archiveShift'
 import { variantLines } from '@shared/variantPath'
 import { ActionDialog } from '../../components/ActionDialog'
@@ -23,7 +24,7 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 
 // Сравнение с архивом (ФТ-09, ФТ-10; макеты C1 и C2): архивный трек поверх
 // текущего варианта, соседний год для притягивания, допуск сопоставления,
-// участки трека и ручной сдвиг.
+// участки трека, ручной сдвиг и поиск пар по всему архиву.
 
 const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'split', 'snap']
 
@@ -60,6 +61,8 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
   const [step, setStep] = useState(0)
   const [savedDraft, setSavedDraft] = useState<RouteDetails | null>(null)
   const [proposal, setProposal] = useState<ArchiveCandidate | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [pair, setPair] = useState<ArchivePair | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [liveDelta, setLiveDelta] = useState<Position>(ORIGIN)
   const [saving, setSaving] = useState(false)
@@ -101,6 +104,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     setStep(0)
     setSavedDraft(null)
     setSelectedId(null)
+    setSearchOpen(false)
     setTool(previous => previous === 'snap' ? 'select' : previous)
     setLiveDelta(ORIGIN)
     if (trackId === null) return
@@ -183,6 +187,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     return { visible, geometries: new Map(pending?.segments.map(s => [s.id, s.geometry])), lines: variantLines(visible, variant?.reversedSegmentIds) }
   }, [editing, trackId, pending, archiveId, startSnap])
   const selected = draft?.visible.find(s => s.id === selectedId)
+  const segmentLabels = useMemo(() => kilometreLabels(draft?.visible ?? []), [draft])
   const snapDisabledReason = !selected ? 'Сначала выберите участок архивного трека'
     : saving ? 'Сохраняется трек'
     : (editing?.route.doNotSnap || selected.doNotSnap) && !(neighborEnabled && neighborYear !== null)
@@ -223,6 +228,19 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
       return { ...s, state: 'snapped', osmWayId: candidate.osmId, lengthM: candidate.lengthM,
         geometry: { type: 'LineString', coordinates: candidate.points } }
     }) })
+  }
+  /** Участок без пары помечается «не сопоставлен» (ТЗ 5.2); действующая привязка не снимается. */
+  function markNotMatched(): void {
+    if (selected && selected.state !== 'not_matched' && selected.state !== 'snapped') acceptMatch(null)
+  }
+  function openSearch(): void {
+    // Предложения на карте и поиск по архиву не показываются одновременно.
+    if (tool === 'snap') setTool('select')
+    if (!selected) {
+      if (draft?.visible.length === 1) setSelectedId(draft.visible[0].id)
+      else setTool('select')
+    }
+    setSearchOpen(true)
   }
   async function save(): Promise<void> {
     if (!track || track.details.route.id !== trackId || !pending || !dirty || saveLock.current) return
@@ -302,10 +320,10 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             onMenu={(index, x, y) => menu.openAt(x, y, [{ label: 'Удалить точку', icon: 'trash', danger: true,
               shortcut: 'Del / ⌫', onSelect: () => editPoint(selected.id, { kind: 'remove', index }) }])} />}
         </>}
-        {mode === 'snap' && tool !== 'snap' && proposal && <>
-          <TrackOverlay lines={[proposal.reference]} color="var(--line-neighbor)" dashed theme={basemap.theme} />
-          <TrackOverlay lines={[{ type: 'LineString', coordinates: proposal.points }]} color="var(--accent)" dashed theme={basemap.theme} />
-        </>}
+        {!searchOpen && mode === 'snap' && tool !== 'snap' && proposal && (
+          <CandidatePreview candidate={proposal} theme={basemap.theme} />
+        )}
+        {searchOpen && pair && <CandidatePreview candidate={pair} theme={basemap.theme} />}
         {/* Подгоняем, когда загружен и маршрут, и выбранный трек (если он есть). */}
         <FitOnce key={trackId} lines={(routeId === null || details !== null) && archive !== null && (trackId === null || track?.details.route.id === trackId) ? fitLines : null} />
 
@@ -408,6 +426,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                   type="button"
                   className={`segmented__item${mode === 'snap' ? ' segmented__item--active' : ''}`}
                   onClick={() => {
+                    setSearchOpen(false)
                     setMode('snap')
                     setTool('select')
                   }}
@@ -416,9 +435,10 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                   Притягивание
                 </button>
               </div>
-              {mode === 'manual' ? (
+              {mode === 'manual' && (
                 <p className="side-panel__note">{tool === 'move' ? (selected ? 'Перетащите выделенный участок на карте.' : 'Перетащите весь трек или выберите участок в списке ниже.') : (selected ? 'Точки выбранного участка доступны на карте.' : 'Выберите архивный участок на карте или в списке.')}</p>
-              ) : <div className="range-field">
+              )}
+              {(mode === 'snap' || searchOpen) && <div className="range-field">
                 <div className="range-field__head">
                   <span>Допуск сопоставления</span>
                   <span className="mono">{alignTolerance} м</span>
@@ -437,7 +457,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                   <span>100 м</span>
                 </div>
               </div>}
-              {mode === 'snap' && (selected && editing ? (
+              {mode === 'snap' && !searchOpen && (selected && editing ? (
                 <ArchiveMatchPanel key={`${trackId}/${selected.id}/${neighborEnabled}/${neighborYear}/${alignTolerance}`}
                   segment={selected} route={editing.route} year={neighborEnabled ? neighborYear : null}
                   mapPicking={tool === 'snap' && !snapDisabledReason} tolerance={alignTolerance} saving={saving} onPreview={setProposal} onAccept={candidate => {
@@ -486,6 +506,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             snapDisabledReason={snapDisabledReason}
             onSelect={id => {
               if (id === 'snap' && snapDisabledReason) return
+              if (id === 'snap') setSearchOpen(false)
               setTool(id === 'snap' && tool === 'snap' ? 'select' : id)
               if (id === 'move' || id === 'snap') setMode(id === 'move' ? 'manual' : 'snap')
             }}
@@ -498,7 +519,8 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
 
         <div className="map-top-right">
           <div className="map-actions">
-            <Button icon="search" className="floating" onClick={() => toasts.notImplemented('Поиск по всему архиву')}>
+            <Button icon="search" className="floating" aria-pressed={searchOpen} disabled={!draft || saving}
+              onClick={() => searchOpen ? setSearchOpen(false) : openSearch()}>
               Поиск по всему архиву
             </Button>
             <Button variant="primary" onClick={backToEditor}>
@@ -506,6 +528,15 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             </Button>
           </div>
           <BasemapSwitch layer={basemap.layer} onLayer={basemap.setLayer} />
+          {searchOpen && draft && trackId !== null && (
+            <ArchiveSearchPanel routeId={trackId} segment={selected} tolerance={alignTolerance} saving={saving}
+              title={selected ? `Участок ${trackYear} · ${segmentLabels[draft.visible.indexOf(selected)]}` : `Трек ${trackYear}`}
+              onPreview={setPair} onNoPairs={markNotMatched} onClose={() => setSearchOpen(false)}
+              onAccept={found => {
+                acceptMatch(found)
+                setSearchOpen(false)
+              }} />
+          )}
         </div>
 
         <MapZoomControls fitLines={fitLines} />
@@ -519,6 +550,28 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
   )
 }
 
+/** Пара на карте пунктиром: эталон и то, чем станет участок. */
+function CandidatePreview({ candidate, theme }: { candidate: ArchiveCandidate; theme: string }) {
+  const reference = useMemo(() => [candidate.reference], [candidate])
+  const result = useMemo((): LineString[] => [{ type: 'LineString', coordinates: candidate.points }], [candidate])
+  return <>
+    <TrackOverlay lines={reference} color="var(--line-neighbor)" dashed theme={theme} />
+    <TrackOverlay lines={result} color="var(--accent)" dashed theme={theme} />
+  </>
+}
+
+/** Подписи участков по километрам от старта: «Старт → 1,9 км». */
+function kilometreLabels(segments: SegmentDetails[]): string[] {
+  let distance = 0
+  return segments.map((segment, index) => {
+    const from = distance
+    distance += segment.lengthM
+    const fromLabel = index === 0 ? 'Старт' : formatKm(from)
+    const toLabel = index === segments.length - 1 ? 'финиш' : `${formatKm(distance)} км`
+    return `${fromLabel} → ${toLabel}`
+  })
+}
+
 /** Участки архивного трека с километровыми отметками (макет C1). */
 function TrackSegments({ segments, selectedId, affected, manual, onSelect }: {
   segments: SegmentDetails[]
@@ -527,14 +580,8 @@ function TrackSegments({ segments, selectedId, affected, manual, onSelect }: {
   manual: boolean
   onSelect: (id: number | null) => void
 }) {
-  let distance = 0
-  const rows = segments.map((segment, index) => {
-    const from = distance
-    distance += segment.lengthM
-    const fromLabel = index === 0 ? 'Старт' : formatKm(from)
-    const toLabel = index === segments.length - 1 ? 'финиш' : `${formatKm(distance)} км`
-    return { segment, label: `${fromLabel} → ${toLabel}` }
-  })
+  const labels = kilometreLabels(segments)
+  const rows = segments.map((segment, index) => ({ segment, label: labels[index] }))
   if (rows.length === 0) return <p className="muted">В треке нет участков.</p>
   return (
     <>

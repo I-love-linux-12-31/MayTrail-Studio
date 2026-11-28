@@ -1,5 +1,6 @@
 import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
+import { testWholeArchiveSearch, testWholeArchiveSearchDuration } from './archiveSearch'
 import { testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
@@ -250,6 +251,9 @@ async function run(): Promise<void> {
   console.log('OK: заблаговременная загрузка области — тропы по частям, привязка без сети, тайлы, лимиты и остановка')
   await withTestDatabase(testArchiveImport)
   console.log('OK: импорт папки, годы, разрывы и дубликаты точек, независимый маршрут из архива')
+  await withTestDatabase(testWholeArchiveSearch)
+  await withTestDatabase(testWholeArchiveSearchDuration)
+  console.log('OK: поиск по всему архиву находит пары, отменяется и укладывается в 30 с на 210 треках')
   await withTestDatabase(testVariantExport)
   console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
   await withTestDatabase(testRouteApprovalAndSurface)
