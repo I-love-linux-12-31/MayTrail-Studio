@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import type { WholeArchiveProgress } from '../src/shared/archiveAlignment'
 import type { Position } from '../src/shared/model'
-import { searchWholeArchive } from '../src/main/archiveMatch'
+import { searchArchiveSegment, searchWholeArchive } from '../src/main/archiveMatch'
 import { readArchiveTrack, saveArchiveEdits } from '../src/main/archiveShift'
 import { openDatabase } from '../src/main/database'
-import { createNode, createRoute, createSegment, createVariant, setVariantSegments } from '../src/main/repository'
+import { createNode, createRoute, createSegment, createVariant, polylineLengthM, setVariantSegments } from '../src/main/repository'
 
 const METERS_PER_DEGREE = 111195
 const EAST = METERS_PER_DEGREE * Math.cos(57 * Math.PI / 180)
@@ -86,6 +86,20 @@ export async function testWholeArchiveSearch(): Promise<void> {
   await assert.rejects(searchWholeArchive(request, controller.signal, () => controller.abort()), { name: 'AbortError' })
   await assert.rejects(searchWholeArchive({ ...request, tolerance: 5 }, idle(), () => {}), /допуск/)
   await assert.rejects(searchWholeArchive({ ...request, segmentId: full.segmentId }, idle(), () => {}), /участок архивного трека/)
+}
+
+export async function testNeighbourYearSearch(): Promise<void> {
+  // Петля, у которой финиш идёт по стартовой улице, — обычный вид маршрута прогулки.
+  const loop = (first: number, last: number): Position[] =>
+    [...eastward(0, 2000, first), at(2000, 400), ...eastward(2000, 200, 400), ...eastward(200, 600, last)]
+  const source = createTrack('Исходный', 2020, [loop(0, 0)])
+  // В эталоне стартовый проход ближе к участку, чем финишный: ближайшая точка у финиша ведёт к старту.
+  const neighbour = createTrack('Соседний', 2019, [loop(3, 10)])
+  const found = await searchArchiveSegment({ routeId: source.routeId, segmentId: source.segmentId,
+    geometry: source.geometry, tolerance: 30, year: 2019 }, idle(), () => {})
+  assert.deepEqual(found.map(candidate => candidate.key), [String(neighbour.segmentId)])
+  assert.ok(!found[0].partial && found[0].deviationM <= 10.5, `наибольшее отклонение ${found[0].deviationM}`)
+  assert.ok(Math.abs(found[0].lengthM - polylineLengthM(source.geometry.coordinates)) < 30, `длина ${found[0].lengthM}`)
 }
 
 export async function testWholeArchiveSearchDuration(): Promise<void> {

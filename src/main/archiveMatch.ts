@@ -22,9 +22,9 @@ export async function searchArchiveSegment(request: ArchiveSearch, signal: Abort
   progress: (status: SnapProgress) => void): Promise<ArchiveCandidate[]> {
   const { routeId, tolerance, geometry, year } = request
   const { route, segment } = readSource(request)
-  const { bounds, match } = lineMatcher(geometry, tolerance, true)
   if (year === null) {
     if (route.doNotSnap || segment.doNotSnap) throw new Error('Для этого участка привязка к OSM отключена')
+    const { bounds, match } = lineMatcher(geometry, tolerance, true)
     await loadRoadCorridor(geometry.coordinates, tolerance, signal, progress)
     signal.throwIfAborted()
     return listOsmWaysInBounds(bounds).flatMap(way => {
@@ -35,6 +35,8 @@ export async function searchArchiveSegment(request: ArchiveSearch, signal: Abort
   }
   if (!Number.isInteger(year) || year === route.year) throw new Error('Выберите соседний год')
   const routes = new Map(listRoutes(true).filter(r => r.isArchive && r.year === year).map(r => [r.id, r.name]))
+  // Эталон — архивный трек, а не дорога: та же проекция, что в поиске по всему архиву.
+  const { bounds, match } = lineMatcher(geometry, tolerance, true, undefined, archiveSearch)
   return findSegmentsInBounds(bounds, routeId).flatMap(s => {
     const name = routes.get(s.routeId)
     if (!name) return []
