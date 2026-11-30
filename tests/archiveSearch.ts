@@ -85,7 +85,7 @@ export async function testWholeArchiveSearch(): Promise<void> {
   const controller = new AbortController()
   await assert.rejects(searchWholeArchive(request, controller.signal, () => controller.abort()), { name: 'AbortError' })
   await assert.rejects(searchWholeArchive({ ...request, tolerance: 5 }, idle(), () => {}), /допуск/)
-  await assert.rejects(searchWholeArchive({ ...request, segmentId: full.segmentId }, idle(), () => {}), /участок архивного трека/)
+  await assert.rejects(searchWholeArchive({ ...request, segmentId: full.segmentId }, idle(), () => {}), /участок маршрута или архивного трека/)
 }
 
 export async function testNeighbourYearSearch(): Promise<void> {

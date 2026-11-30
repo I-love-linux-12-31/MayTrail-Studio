@@ -8,21 +8,51 @@ import { compareMatches, lineMatcher } from './osm/snapping'
 import { loadRoadCorridor } from './osm/segmentRoads'
 import type { SnapProgress } from '@shared/osm'
 
-/** Проверяет запрос: участок архивного трека, его линия из черновика и допуск. */
+/**
+ * Проверяет запрос: участок архивного трека или рабочего маршрута (в сравнении
+ * правится любой из них), его линия из черновика и допуск.
+ */
 function readSource({ routeId, segmentId, tolerance, geometry }: WholeArchiveSearch) {
   if (!Number.isInteger(tolerance) || tolerance < 10 || tolerance > 100 ||
       geometry?.type !== 'LineString' || !Array.isArray(geometry.coordinates) ||
       geometry.coordinates.length < 2 || !geometry.coordinates.every(isPosition)) throw new Error('Проверьте участок и допуск сопоставления')
   const route = getRoute(routeId), segment = getSegment(segmentId)
-  if (!route?.isArchive || segment?.routeId !== routeId) throw new Error('Выберите участок архивного трека')
+  if (!route || segment?.routeId !== routeId) throw new Error('Выберите участок маршрута или архивного трека')
   return { route, segment }
+}
+
+/** Линии варианта маршрута; без варианта — всех вариантов. */
+function variantRouteLines(routeId: number, variantId: number | null): LineString[] {
+  if (variantId === null) return trackLines(routeId)
+  const variant = listVariantsByRoute(routeId).find(v => v.id === variantId)
+  if (!variant) throw new Error('Вариант ориентира не найден')
+  const byId = new Map(listSegmentsByRoute(routeId).map(s => [s.id, s]))
+  const links = listVariantSegments(variant.id)
+  return variantLines(links.map(link => byId.get(link.segmentId)!), reversedSegmentIds(links))
+}
+
+/** Пары участку на линиях ориентира — второго маршрута сравнения, который не меняется. */
+function matchReference(request: ArchiveSearch, reference: unknown): ArchiveCandidate[] {
+  const { routeId, tolerance, geometry } = request
+  const { routeId: targetId, variantId } = (reference ?? {}) as Partial<NonNullable<ArchiveSearch['reference']>>
+  const target = typeof targetId === 'number' && Number.isInteger(targetId) ? getRoute(targetId) : undefined
+  if (!target || target.id === routeId || (variantId !== null && !Number.isInteger(variantId))) throw new Error('Выберите ориентир сравнения')
+  const { match } = lineMatcher(geometry, tolerance, true, undefined, archiveSearch)
+  const name = target.isArchive ? `Трек ${target.year} · ${target.name}` : `Маршрут · ${target.name}`
+  return variantRouteLines(target.id, variantId ?? null).flatMap((line, index) => {
+    const candidate = match(line)
+    return candidate ? [{ ...candidate, key: `${target.id}/${index}`, name, reference: line, osmId: null }] : []
+  }).sort(compareMatches)
 }
 
 export async function searchArchiveSegment(request: ArchiveSearch, signal: AbortSignal,
   progress: (status: SnapProgress) => void): Promise<ArchiveCandidate[]> {
   const { routeId, tolerance, geometry, year } = request
   const { route, segment } = readSource(request)
+  if (request.reference !== undefined) return matchReference(request, request.reference)
   if (year === null) {
+    // У рабочего маршрута привязка к тропе меняет и покрытие — это делает редактор.
+    if (!route.isArchive) throw new Error('Привязка рабочего маршрута к тропам — в редакторе')
     if (route.doNotSnap || segment.doNotSnap) throw new Error('Для этого участка привязка к OSM отключена')
     const { bounds, match } = lineMatcher(geometry, tolerance, true)
     await loadRoadCorridor(geometry.coordinates, tolerance, signal, progress)

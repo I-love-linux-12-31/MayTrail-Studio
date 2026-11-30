@@ -65,6 +65,8 @@ export const IpcChannel = {
   ArchiveTrack: 'archive:track',
   ArchiveShift: 'archive:shift',
   ArchiveSave: 'archive:save',
+  CompareRoute: 'compare:route',
+  CompareRouteSave: 'compare:route-save',
   ArchiveSearchAll: 'archive:search-all',
   ArchiveSearchProgress: 'archive:search-progress',
   ArchiveSearchCancel: 'archive:search-cancel',
@@ -416,6 +418,10 @@ export interface MayTrailApi {
   cancelArchiveSearch(token: string): Promise<void>
   saveArchiveEdits(routeId: number, version: string, edits: ArchiveEdits): Promise<ArchiveTrackSnapshot>
   shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
+  /** Рабочий маршрут, который правится в сравнении; архивный трек тогда служит ориентиром. */
+  getCompareRoute(routeId: number): Promise<ArchiveTrackSnapshot>
+  /** confirmedVariantId — согласие перевести затронутый утверждённый вариант в черновик. */
+  saveCompareRoute(routeId: number, version: string, edits: ArchiveEdits, confirmedVariantId?: number): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

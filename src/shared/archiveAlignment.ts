@@ -11,8 +11,10 @@ export interface ArchiveSearch {
   segmentId: number
   geometry: LineString
   tolerance: number
-  /** null — поиск по OSM; число — год архива. */
+  /** null — поиск по OSM; число — год архива. С reference не учитывается. */
   year: number | null
+  /** Ориентир сравнения — другой маршрут: линии его варианта (null — всех вариантов). */
+  reference?: { routeId: number; variantId: number | null }
 }
 
 export interface ArchiveCandidate extends Pick<SnapCandidate, 'deviationM' | 'lengthM' | 'partial' | 'points' | 'fromM' | 'toM'> {
@@ -56,6 +58,21 @@ export function moveArchiveDraft(details: RouteDetails, shifts: ArchiveShift[]):
     return geometry ? { ...s, geometry, lengthM: polylineLengthM(geometry.coordinates),
       state: hadSnap(s) ? 'snap_outdated' : s.state } : s
   }) }
+}
+
+/**
+ * Сдвиг в черновике рабочего маршрута — как в редакторе: привязка к тропе
+ * устаревает и снимается, покрытие OSM при сохранении отбрасывается.
+ */
+export function moveRouteDraft(details: RouteDetails, shifts: ArchiveShift[]): RouteDetails {
+  const moved = moveArchiveDraft(details, shifts)
+  return { ...moved, segments: moved.segments.map((s, i) => s === details.segments[i] ? s : replacedLine(details.segments[i], s.geometry)) }
+}
+
+/** Участок рабочего маршрута с новой линией: прежняя привязка к тропе больше не верна. */
+export function replacedLine<T extends Segment>(segment: T, geometry: LineString): T {
+  return { ...segment, geometry, lengthM: polylineLengthM(geometry.coordinates),
+    state: hadSnap(segment) ? 'snap_outdated' : 'not_snapped', osmWayId: null }
 }
 
 export function editArchiveVertex(details: RouteDetails, segmentId: number, edit: VertexEdit): RouteDetails {

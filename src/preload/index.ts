@@ -71,6 +71,9 @@ const api: MayTrailApi = {
   cancelArchiveSearch: token => ipcRenderer.invoke(IpcChannel.ArchiveSearchCancel, token),
   saveArchiveEdits: (routeId, version, edits) => ipcRenderer.invoke(IpcChannel.ArchiveSave, { routeId, version, edits }),
   shiftArchiveTrack: (routeId, version, offset) => ipcRenderer.invoke(IpcChannel.ArchiveShift, { routeId, version, offset }),
+  getCompareRoute: routeId => ipcRenderer.invoke(IpcChannel.CompareRoute, { routeId }),
+  saveCompareRoute: (routeId, version, edits, confirmedVariantId) =>
+    ipcRenderer.invoke(IpcChannel.CompareRouteSave, { routeId, version, edits, confirmedVariantId }),
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
   pickExportFolder: () => ipcRenderer.invoke(IpcChannel.RoutesExportFolder),
   exportVariants: request => ipcRenderer.invoke(IpcChannel.RoutesExportVariants, request),

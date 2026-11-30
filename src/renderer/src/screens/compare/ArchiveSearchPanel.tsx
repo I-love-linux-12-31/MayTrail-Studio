@@ -49,12 +49,14 @@ interface Props {
   saving: boolean
   onPreview: (pair: ArchivePair | null) => void
   onAccept: (pair: ArchivePair) => void
+  /** Участок без пары помечается «не сопоставлен» — только у архивного трека. */
+  marksUnmatched: boolean
   /** Поиск дошёл до конца и не нашёл ни одной пары. */
   onNoPairs: () => void
   onClose: () => void
 }
 
-export function ArchiveSearchPanel({ routeId, segment, title, tolerance, saving, onPreview, onAccept, onNoPairs, onClose }: Props) {
+export function ArchiveSearchPanel({ routeId, segment, title, tolerance, saving, marksUnmatched, onPreview, onAccept, onNoPairs, onClose }: Props) {
   const [search, setSearch] = useState<Search>(starting)
   const [sort, setSort] = useState<SortKey>('deviation')
   const [picked, setPicked] = useState<string | null>(null)
@@ -134,7 +136,7 @@ export function ArchiveSearchPanel({ routeId, segment, title, tolerance, saving,
       </div>
 
       {segment === undefined ? (
-        <p className="side-panel__note">Выберите участок архивного трека в списке слева или на карте.</p>
+        <p className="side-panel__note">Выберите участок в списке слева или на карте.</p>
       ) : <>
         {status === 'failed' ? <p className="text-danger" role="alert">{search.error}</p> : <div className="archive-search__progress">
           <div className="archive-search__status">
@@ -179,9 +181,9 @@ export function ArchiveSearchPanel({ routeId, segment, title, tolerance, saving,
 
         {status === 'done' && !selected && total !== 0 && (
           <p className="side-panel__note">
-            В пределах {tolerance} м пар нет. {segment.state === 'snapped'
-              ? 'Прежняя привязка участка сохранена.'
-              : 'Участок помечен «не сопоставлен»: сдвиньте его вручную или увеличьте допуск.'}
+            В пределах {tolerance} м пар нет. {!marksUnmatched ? 'Сдвиньте участок вручную или увеличьте допуск.'
+              : segment.state === 'snapped' ? 'Прежняя привязка участка сохранена.'
+                : 'Участок помечен «не сопоставлен»: сдвиньте его вручную или увеличьте допуск.'}
           </p>
         )}
 
