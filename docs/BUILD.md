@@ -10,6 +10,8 @@
 | npm | идёт вместе с Node.js | зависимости |
 | Git | любая актуальная | исходный код |
 
+Для сборки `.rpm` нужен `rpmbuild`: `sudo dnf install rpm-build` (Fedora) или `sudo apt install rpm` (Ubuntu/Debian). Остальные Linux-пакеты собираются без него.
+
 Компилятор C++ и Python **не нужны**: модуль SQLite (`better-sqlite3`) скачивается уже собранным под Electron 22. Они понадобятся только если готовый бинарник недоступен (нет интернета, экзотическая платформа) — тогда нужны Python 3 и Visual Studio Build Tools (Windows) или `gcc`/`make` (Linux).
 
 Node.js нужен только для сборки. В готовом приложении работает свой Node 16.17 из Electron 22, ставить его пользователю не надо.
@@ -40,7 +42,8 @@ npm run dev
 | `npm run preview` | запуск собранного `out/` без dev-сервера |
 | `npm run dist:win:x64` | установщик для 64-битной Windows |
 | `npm run dist:win:ia32` | установщик для 32-битной Windows |
-| `npm run dist:linux` | пакеты для Linux x64: AppImage, deb, tar.gz |
+| `npm run dist:linux` | пакеты для Linux x64: AppImage, deb, rpm, tar.gz |
+| `npm run dist:linux:rpm` | только rpm-пакет для Linux x64 |
 | `npm run dist:dir` | распакованное приложение без установщика (для быстрой проверки) |
 
 ## 4. Сборка установщиков
@@ -51,7 +54,7 @@ npm run dev
 |---|---|
 | Windows 7 SP1 и новее, 64 бита | `MayTrail-Studio-<версия>-win-x64-setup.exe` |
 | Windows 7 SP1 и новее, 32 бита | `MayTrail-Studio-<версия>-win-ia32-setup.exe` |
-| Linux x64 | `MayTrail-Studio-<версия>-linux-x86_64.AppImage`, `maytrail-studio_<версия>_amd64.deb`, `MayTrail-Studio-<версия>-linux-x64.tar.gz` |
+| Linux x64 | `MayTrail-Studio-<версия>-linux-x86_64.AppImage`, `maytrail-studio_<версия>_amd64.deb`, `maytrail-studio-<версия>.x86_64.rpm`, `MayTrail-Studio-<версия>-linux-x64.tar.gz` |
 
 Установщики Windows удобнее собирать на Windows. Linux-пакеты собираются на Linux. Сборка Windows-установщика на Linux тоже работает, но electron-builder может попросить установить Wine. Проще всего собирать всё сразу через GitHub Actions (раздел 6).
 
@@ -61,7 +64,25 @@ npm run dev
 npx electron-builder install-app-deps
 ```
 
-Иконки: положите `build/icon.ico` (256×256) и `build/icon.png` (512×512), и electron-builder подхватит их сам. Пока их нет, используется иконка Electron.
+rpm-пакет ставится так же, как deb: в `/opt/MayTrail Studio/` с ярлыком в меню приложений. Установка: `sudo dnf install ./maytrail-studio-<версия>.x86_64.rpm`.
+
+### Логотип и иконки
+
+Всё лежит в каталоге `build/`:
+
+| Файл | Где используется |
+|---|---|
+| `build/icon.svg` | исходник логотипа, из него получены все остальные файлы |
+| `build/icon.ico` | Windows: иконка exe, ярлыков на рабочем столе и в «Пуске», окна и панели задач (16–256 px) |
+| `build/icons/<N>x<N>.png` | Linux: иконка в .desktop-ярлыке deb/rpm/AppImage (16–512 px); `256x256.png` ещё и иконка окна (`src/main/index.ts`) |
+
+После правки логотипа PNG пересоздаются из SVG (нужен Inkscape):
+
+```bash
+for s in 16 24 32 48 64 128 256 512; do inkscape build/icon.svg --export-type=png --export-width=$s --export-height=$s --export-filename=build/icons/${s}x${s}.png; done
+```
+
+`build/icon.ico` собирается из тех же PNG 16–256 px, например: `magick build/icons/{16x16,24x24,32x32,48x48,64x64,128x128,256x256}.png build/icon.ico`.
 
 ## 5. Ограничения платформы
 
@@ -75,7 +96,7 @@ npx electron-builder install-app-deps
 
 ## 6. Автоматическая сборка релизов (GitHub Actions)
 
-Workflow `.github/workflows/release.yml` собирает три пакета параллельно: Windows x64, Windows x86 (32 бита), Linux x64. Готовые файлы прикрепляются к релизу.
+Workflow `.github/workflows/release.yml` собирает установщики параллельно на трёх машинах: Windows x64, Windows x86 (32 бита), Linux x64 (AppImage, deb, rpm, tar.gz). Готовые файлы прикрепляются к релизу.
 
 ### Как выпустить релиз
 
@@ -106,6 +127,7 @@ gh release create v0.2.0 --target main --generate-notes
 
 ```
 .github/workflows/release.yml  автосборка релизов
+build/                         логотип и иконки для установщиков и окна
 docs/                          документация
 src/
   main/                        основной процесс Electron: окно, IPC, SQLite
@@ -145,3 +167,5 @@ tsconfig.web.json              типы для интерфейса (брауз�
 **Linux: AppImage не запускается.** Нужна библиотека FUSE 2 (`sudo apt install libfuse2` или `sudo dnf install fuse-libs`). Другой вариант — запуск с ключом `--appimage-extract-and-run`.
 
 **Linux: из tar.gz приложение падает с ошибкой про `chrome-sandbox`.** В дистрибутиве ограничены user namespaces (например, Ubuntu 24.04). Поставьте deb-пакет: он устанавливает профиль AppArmor. Или запускайте с ключом `--no-sandbox`.
+
+**Linux: `dist:linux` падает с `Need executable 'rpmbuild' to convert dir to rpm`.** Не установлен `rpmbuild` (раздел 1). Если rpm не нужен, соберите остальные пакеты: `npx electron-builder --linux AppImage deb tar.gz --x64`.

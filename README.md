@@ -26,7 +26,7 @@ npm run dev
 ```bash
 npm run dist:win:x64    # Windows, 64 бита
 npm run dist:win:ia32   # Windows, 32 бита
-npm run dist:linux      # Linux x64: AppImage, deb, tar.gz
+npm run dist:linux      # Linux x64: AppImage, deb, rpm, tar.gz
 ```
 
 Результат появляется в каталоге `release/`.

@@ -4,7 +4,7 @@ productName: MayTrail Studio
 copyright: Copyright © 2026 MayTrail Studio Team
 
 directories:
-  # Иконки (build/icon.ico, build/icon.png 512×512) кладутся сюда; без них используется иконка Electron.
+  # Логотип: build/icon.svg — исходник, build/icon.ico — Windows, build/icons/<N>x<N>.png — Linux.
   buildResources: build
   output: release
 
@@ -22,6 +22,8 @@ asarUnpack:
 npmRebuild: true
 
 win:
+  # Иконка exe-файла: от неё же берут иконку ярлыки, окно и панель задач.
+  icon: build/icon.ico
   target:
     - target: nsis
   artifactName: MayTrail-Studio-${version}-win-${arch}-setup.${ext}
@@ -38,13 +40,30 @@ linux:
   target:
     - AppImage
     - deb
+    - rpm
     - tar.gz
+  # Набор PNG ставится в /usr/share/icons/hicolor и указывается в .desktop-ярлыке.
+  icon: build/icons
   category: Utility
   # .desktop-файл называется по desktopName из package.json — так окно связывается с ярлыком.
   syncDesktopName: true
+  desktop:
+    entry:
+      # electron-builder пишет сюда desktopName (maytrail-studio), но Electron 22 под X11/XWayland
+      # ставит окну WM_CLASS по productName: "maytrail studio", "MayTrail Studio" (xprop WM_CLASS).
+      # По этому полю док и панель задач связывают открытое окно с ярлыком.
+      StartupWMClass: MayTrail Studio
   maintainer: MayTrail Studio Team
   synopsis: Разработка маршрутов «Майской прогулки»
   artifactName: MayTrail-Studio-${version}-linux-${arch}.${ext}
 
 deb:
   artifactName: maytrail-studio_${version}_${arch}.${ext}
+
+# Для сборки нужен rpmbuild: `sudo dnf install rpm-build` (Fedora) или `sudo apt install rpm` (Ubuntu).
+rpm:
+  artifactName: maytrail-studio-${version}.${arch}.${ext}
+  fpm:
+    # Без этого rpm кладёт ссылки /usr/lib/.build-id/ на бинарники Electron, и пакет
+    # конфликтует с любым другим приложением на той же версии Electron.
+    - --rpm-rpmbuild-define=_build_id_links none

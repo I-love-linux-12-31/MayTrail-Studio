@@ -58,6 +58,11 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
+      # electron-builder собирает .rpm через rpmbuild, на Ubuntu он ставится пакетом rpm.
+      - name: Install rpmbuild
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Package
         shell: bash
         run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
@@ -70,6 +75,7 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.deb
+            release/*.rpm
             release/*.tar.gz
           if-no-files-found: error
 
@@ -82,5 +88,5 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           shopt -s nullglob
-          files=(release/*.exe release/*.AppImage release/*.deb release/*.tar.gz)
+          files=(release/*.exe release/*.AppImage release/*.deb release/*.rpm release/*.tar.gz)
           gh release upload "$TAG" "${files[@]}" --clobber

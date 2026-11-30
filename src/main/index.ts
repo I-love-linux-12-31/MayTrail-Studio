@@ -12,6 +12,7 @@ import { registerRoutesIpc } from './routesIpc'
 import { registerArchiveSearchIpc } from './archiveSearchIpc'
 import { registerSettingsIpc } from './settingsIpc'
 import { registerTilesIpc } from './tiles/tilesIpc'
+import appIcon from '../../build/icons/256x256.png?asset'
 
 // На Windows 7 SP1 системное хранилище корневых сертификатов устарело, а
 // Chromium 108 по умолчанию проверяет TLS-цепочки именно им (feature
@@ -35,6 +36,9 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: 'MayTrail Studio',
+    // На Windows окно берёт иконку из exe. На Linux её задаём явно: из tar.gz и
+    // в режиме разработки приложение запускается без .desktop-ярлыка.
+    ...(process.platform === 'linux' ? { icon: appIcon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
