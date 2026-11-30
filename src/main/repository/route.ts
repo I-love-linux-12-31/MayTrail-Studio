@@ -362,6 +362,18 @@ export function findSegmentsInBounds(bounds: Bbox, excludeRouteId?: number): Seg
   return rows.map(mapSegment)
 }
 
+/** Маршруты, у которых есть участок в прямоугольнике, — без чтения геометрии. */
+export function listRouteIdsInBounds(bounds: Bbox): number[] {
+  const rows = openDatabase().prepare(`
+    SELECT DISTINCT segment.route_id AS id
+    FROM segment
+    JOIN segment_rtree ON segment_rtree.id = segment.id
+    WHERE segment_rtree.min_lng <= ? AND segment_rtree.max_lng >= ?
+      AND segment_rtree.min_lat <= ? AND segment_rtree.max_lat >= ?`)
+    .all(bounds.maxLng, bounds.minLng, bounds.maxLat, bounds.minLat) as { id: number }[]
+  return rows.map(row => row.id)
+}
+
 // --- SegmentSurface ---------------------------------------------------------
 
 interface SegmentSurfaceRow {

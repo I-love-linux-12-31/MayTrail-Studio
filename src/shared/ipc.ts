@@ -1,7 +1,9 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAlignment'
+import type {
+  ArchiveCandidate, ArchiveEdits, ArchivePair, ArchiveSearch, WholeArchiveProgress, WholeArchiveSearch
+} from './archiveAlignment'
 import type { WayEdge } from './magneticLine'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
@@ -63,6 +65,11 @@ export const IpcChannel = {
   ArchiveTrack: 'archive:track',
   ArchiveShift: 'archive:shift',
   ArchiveSave: 'archive:save',
+  CompareRoute: 'compare:route',
+  CompareRouteSave: 'compare:route-save',
+  ArchiveSearchAll: 'archive:search-all',
+  ArchiveSearchProgress: 'archive:search-progress',
+  ArchiveSearchCancel: 'archive:search-cancel',
   RoutesExport: 'routes:export',
   RoutesExportFolder: 'routes:export-folder',
   RoutesExportVariants: 'routes:export-variants',
@@ -405,8 +412,16 @@ export interface MayTrailApi {
   /** Геометрия одного маршрута для показа на карте. */
   getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
   findArchiveMatch(request: ArchiveSearch, token: string): Promise<ArchiveCandidate[]>
+  /** Пары участку во всех архивных треках; ход и найденное по пути приходят в progress. */
+  searchWholeArchive(request: WholeArchiveSearch, token: string,
+    progress: (status: WholeArchiveProgress) => void): Promise<ArchivePair[]>
+  cancelArchiveSearch(token: string): Promise<void>
   saveArchiveEdits(routeId: number, version: string, edits: ArchiveEdits): Promise<ArchiveTrackSnapshot>
   shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
+  /** Рабочий маршрут, который правится в сравнении; архивный трек тогда служит ориентиром. */
+  getCompareRoute(routeId: number): Promise<ArchiveTrackSnapshot>
+  /** confirmedVariantId — согласие перевести затронутый утверждённый вариант в черновик. */
+  saveCompareRoute(routeId: number, version: string, edits: ArchiveEdits, confirmedVariantId?: number): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

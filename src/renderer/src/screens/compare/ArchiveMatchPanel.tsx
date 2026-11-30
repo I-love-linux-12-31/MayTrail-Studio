@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ArchiveCandidate } from '@shared/archiveAlignment'
+import type { ArchiveCandidate, ArchiveSearch } from '@shared/archiveAlignment'
 import type { SegmentDetails } from '@shared/ipc'
-import type { Route } from '@shared/model'
 import { Button } from '../../components/ui'
 import { describeError } from '../../lib/format'
 
@@ -9,22 +8,34 @@ import { SnapTargets } from '../editor/SnapTargets'
 
 const referenceLine = (candidate: ArchiveCandidate) => candidate.reference
 
+/** С чем сопоставить участок: соседний год, ориентир сравнения или тропы OSM. */
+export interface MatchSource {
+  key: 'year' | 'reference' | 'osm'
+  label: string
+  year: number | null
+  reference?: ArchiveSearch['reference']
+}
+
 interface Props {
   mapPicking: boolean
   segment: SegmentDetails
-  route: Route
-  year: number | null
+  routeId: number
+  /** Порядок — по умолчанию; при выборе на карте первыми идут тропы. */
+  sources: MatchSource[]
   tolerance: number
   saving: boolean
   onPreview: (candidate: ArchiveCandidate | null) => void
   onAccept: (candidate: ArchiveCandidate | null) => void
 }
 
-export function ArchiveMatchPanel({ segment, route, year, tolerance, saving, mapPicking, onPreview, onAccept }: Props) {
-  const osmAllowed = !route.doNotSnap && !segment.doNotSnap
-  const [preferredSource, setSource] = useState<'year' | 'osm' | null>(null)
-  const source = preferredSource ?? (year === null || (mapPicking && osmAllowed) ? 'osm' : 'year')
-  const available = source === 'year' ? year !== null : osmAllowed
+export function ArchiveMatchPanel({ segment, routeId, sources, tolerance, saving, mapPicking, onPreview, onAccept }: Props) {
+  const [preferredSource, setSource] = useState<MatchSource['key'] | null>(null)
+  const source = sources.find(s => s.key === preferredSource) ??
+    (mapPicking ? sources.find(s => s.key === 'osm') : undefined) ?? sources[0]
+  const available = source !== undefined
+  const year = source?.year ?? null
+  const referenceRouteId = source?.reference?.routeId
+  const referenceVariantId = source?.reference?.variantId ?? null
   const [choices, setChoices] = useState<ArchiveCandidate[] | null>(null)
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -54,8 +65,8 @@ export function ArchiveMatchPanel({ segment, route, year, tolerance, saving, map
     active.current = token
     setBusy(true)
     try {
-      const found = await window.maytrail.findArchiveMatch({ routeId: route.id, segmentId: segment.id,
-        geometry: segment.geometry, year: source === 'year' ? year : null, tolerance }, token)
+      const found = await window.maytrail.findArchiveMatch({ routeId, segmentId: segment.id, geometry: segment.geometry, year, tolerance,
+        reference: referenceRouteId === undefined ? undefined : { routeId: referenceRouteId, variantId: referenceVariantId } }, token)
       if (active.current !== token) return
       setIndex(0)
       setChoices(found)
@@ -71,19 +82,19 @@ export function ArchiveMatchPanel({ segment, route, year, tolerance, saving, map
         setBusy(false)
       }
     }
-  }, [clear, mapPicking, onPreview, route.id, segment.id, segment.geometry, source, tolerance, year])
+  }, [clear, mapPicking, onPreview, routeId, segment.id, segment.geometry, tolerance, year, referenceRouteId, referenceVariantId])
   useEffect(() => {
     clear()
     if (mapPicking && available) void search()
     return () => { cancel(); onPreview(null) }
   }, [available, clear, mapPicking, onPreview, search])
 
-  if (year === null && !osmAllowed) return <p className="side-panel__note">Выберите соседний год. Для этого участка привязка к OSM отключена.</p>
+  if (!source) return <p className="side-panel__note">Выберите соседний год. Для этого участка привязка к OSM отключена.</p>
   return <div className="archive-match">
     <label className="field">С чем сопоставить
-      <select className="select" aria-label="С чем сопоставить" value={source} onChange={event => { clear(); setSource(event.target.value as 'year' | 'osm') }}>
-        {year !== null && <option value="year">Маршруты {year} года</option>}
-        {osmAllowed && <option value="osm">Тропы OpenStreetMap</option>}
+      <select className="select" aria-label="С чем сопоставить" value={source.key}
+        onChange={event => { clear(); setSource(event.target.value as MatchSource['key']) }}>
+        {sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
       </select>
     </label>
     {choices === null && (busy
