@@ -1,7 +1,7 @@
 // IPC настроек (ФТ-12, ФТ-13). Renderer работает в песочнице: чтение и запись
 // настроек — только через основной процесс и только после входа по паролю.
-// Хэш и соль пароля интерфейсу не отдаются; пароль меняется отдельным
-// каналом с проверкой текущего пароля (src/main/auth).
+// Хэш и соль пароля интерфейсу не отдаются; пароль задаётся, меняется и
+// отключается отдельными каналами входа (src/main/auth).
 
 import { IpcChannel, type AppSettings, type AppSettingsPatch } from '@shared/ipc'
 import type { Settings } from '@shared/model'
@@ -47,9 +47,9 @@ export function registerSettingsIpc(): void {
   })
 }
 
-/** Убирает из настроек данные пароля: интерфейсу они не нужны. */
+/** Убирает из настроек данные пароля: интерфейсу они не нужны (режим входа — в auth:status). */
 function toAppSettings(settings: Settings): AppSettings {
-  const { passwordHash: _hash, passwordSalt: _salt, ...rest } = settings
+  const { passwordHash: _hash, passwordSalt: _salt, passwordDisabled: _disabled, ...rest } = settings
   return rest
 }
 

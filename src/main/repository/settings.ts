@@ -24,6 +24,7 @@ interface SettingsRow {
   last_backup_bytes: number | null
   password_hash: string | null
   password_salt: string | null
+  password_disabled: number
 }
 
 type SettingsField = keyof Omit<Settings, 'id'>
@@ -47,7 +48,8 @@ const COLUMN_BY_FIELD: Record<SettingsField, string> = {
   lastBackupPath: 'last_backup_path',
   lastBackupBytes: 'last_backup_bytes',
   passwordHash: 'password_hash',
-  passwordSalt: 'password_salt'
+  passwordSalt: 'password_salt',
+  passwordDisabled: 'password_disabled'
 }
 
 function mapSettings(row: SettingsRow): Settings {
@@ -71,7 +73,8 @@ function mapSettings(row: SettingsRow): Settings {
     lastBackupPath: row.last_backup_path,
     lastBackupBytes: row.last_backup_bytes,
     passwordHash: row.password_hash,
-    passwordSalt: row.password_salt
+    passwordSalt: row.password_salt,
+    passwordDisabled: row.password_disabled !== 0
   }
 }
 

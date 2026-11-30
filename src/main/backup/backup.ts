@@ -36,8 +36,18 @@ const SAFETY_PREFIX = 'maytrail-before-restore-'
 /** Таблицы маршрутов и архива в порядке внешних ключей: родители раньше потомков. */
 const DATA_TABLES = ['route', 'node', 'segment', 'segment_surface', 'variant', 'variant_segment'] as const
 
-/** Колонки настроек, которые относятся к этому компьютеру: копия их не переносит. */
-const LOCAL_SETTINGS = new Set(['id', 'password_hash', 'password_salt', 'last_backup_at', 'last_backup_path', 'last_backup_bytes'])
+/**
+ * Колонки настроек, которые относятся к этому компьютеру: копия их не
+ * переносит, а в файле копии они сброшены к этим значениям.
+ */
+const LOCAL_SETTINGS: Readonly<Record<string, null | number>> = {
+  password_hash: null,
+  password_salt: null,
+  password_disabled: 0,
+  last_backup_at: null,
+  last_backup_path: null,
+  last_backup_bytes: null
+}
 
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'latin1')
 
@@ -79,7 +89,7 @@ export function createBackup(target: string): BackupInfo {
       db.exec('DELETE FROM backup.settings')
       for (const table of ['settings', ...DATA_TABLES]) copyRows(db, table, 'main', 'backup')
       db.exec('INSERT INTO backup.segment_rtree SELECT * FROM main.segment_rtree')
-      db.exec(`UPDATE backup.settings SET ${[...LOCAL_SETTINGS].filter(c => c !== 'id').map(c => `${c} = NULL`).join(', ')}`)
+      db.exec(`UPDATE backup.settings SET ${Object.entries(LOCAL_SETTINGS).map(([c, v]) => `${c} = ${v ?? 'NULL'}`).join(', ')}`)
       const counts = countContents(db, 'main')
       const meta = db.prepare('INSERT INTO backup.backup_info (key, value) VALUES (?, ?)')
       const entries: [string, string | number][] = [
@@ -228,7 +238,7 @@ function replaceData(db: Database.Database): void {
     insertBox.run(id, box.minLng, box.maxLng, box.minLat, box.maxLat)
   }
 
-  const columns = columnsOf(db, 'main', 'settings').filter(column => !LOCAL_SETTINGS.has(column))
+  const columns = columnsOf(db, 'main', 'settings').filter(column => column !== 'id' && !(column in LOCAL_SETTINGS))
   const list = columns.join(', ')
   db.prepare(`UPDATE main.settings SET (${list}) = (SELECT ${list} FROM restored.settings WHERE id = 1) WHERE id = 1`).run()
 }

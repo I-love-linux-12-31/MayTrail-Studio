@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AreaPrefetchForm } from './AreaPrefetchForm'
 import { OsmDownloadPanel } from './OsmDownloadPanel'
-import { validateNewPassword } from '@shared/auth'
 import type { AppSettings, AppSettingsPatch, BackupRestoreCandidate, TileCacheStats } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { Icon, type IconName } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout, IconButton, Modal, Toggle } from '../../components/ui'
-import { PASSWORD_HINT, authErrorText } from '../../lib/auth'
+import { authErrorText, checkNewPassword, newPasswordHint, type NewPasswordCheck } from '../../lib/auth'
 import { backupState, fileName, formatBackupContents, formatBackupDate } from '../../lib/backup'
 import { describeError, formatBytes, formatSpeed, plural } from '../../lib/format'
 import { setDarkMapPreference, setThemePreference, useViewPreferences, type ThemePreference } from '../../lib/theme'
@@ -396,8 +395,139 @@ function OfflineSection() {
   )
 }
 
-/** Смена пароля (ФТ-12, макет S3): текущий пароль, новый и повтор. */
+/**
+ * Пароль входа (ФТ-12, макет S3). Пароль необязателен: без него его можно
+ * задать; с ним — сменить (нужен текущий) или отключить (тоже нужен текущий).
+ */
 function PasswordSection() {
+  const workspace = useWorkspace()
+  const [disabling, setDisabling] = useState(false)
+  return (
+    <SettingsSectionBlock
+      id="password"
+      title="Пароль"
+      description="Необязателен: с паролем данные маршрутов недоступны, пока он не введён. Пользователь один."
+    >
+      {workspace.hasPassword ? (
+        <>
+          <SettingRow title="Вход по паролю" hint="Включён: маршруты открываются только после ввода пароля">
+            <Button icon="lockOpen" onClick={() => setDisabling(true)}>
+              Отключить пароль…
+            </Button>
+          </SettingRow>
+          <ChangePasswordForm />
+          {disabling && <DisablePasswordDialog onClose={() => setDisabling(false)} />}
+        </>
+      ) : (
+        <>
+          <SettingRow title="Вход по паролю" hint="Выключен: приложение открывается сразу, без пароля" />
+          <SetPasswordForm />
+        </>
+      )}
+    </SettingsSectionBlock>
+  )
+}
+
+interface NewPasswordFieldsProps {
+  password: string
+  repeat: string
+  onPassword: (value: string) => void
+  onRepeat: (value: string) => void
+  check: NewPasswordCheck
+  busy: boolean
+  label: string
+  repeatLabel: string
+}
+
+/** Новый пароль и повтор — для задания и смены пароля. */
+function NewPasswordFields({ password, repeat, onPassword, onRepeat, check, busy, label, repeatLabel }: NewPasswordFieldsProps) {
+  return (
+    <>
+      <label className="field">
+        <span className="field__label">{label}</span>
+        <input
+          className={`input${check.showLengthError ? ' input--error' : ''}`}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          readOnly={busy}
+          onChange={event => onPassword(event.target.value)}
+        />
+        <span className={check.showLengthError ? 'field__error' : 'field__hint'}>{newPasswordHint(check)}</span>
+      </label>
+      <label className="field">
+        <span className="field__label">{repeatLabel}</span>
+        <input
+          className={`input${check.showMismatch ? ' input--error' : ''}`}
+          type="password"
+          autoComplete="new-password"
+          value={repeat}
+          readOnly={busy}
+          onChange={event => onRepeat(event.target.value)}
+        />
+        {check.showMismatch && <span className="field__error">Пароли не совпадают</span>}
+      </label>
+    </>
+  )
+}
+
+/** Приложение работает без пароля: задать пароль (вход начнёт действовать со следующего запуска или блокировки). */
+function SetPasswordForm() {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
+  const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const check = checkNewPassword(next, repeat, submitted)
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (busy) return
+    setSubmitted(true)
+    if (check.lengthError !== null || check.mismatch) return
+    setBusy(true)
+    try {
+      const result = await window.maytrail.createPassword(next)
+      if (result.ok || result.error === 'password_exists') {
+        if (result.ok) toasts.show({ kind: 'success', text: 'Пароль задан. Он понадобится при следующем запуске и после блокировки.' })
+        else toasts.show({ kind: 'error', text: authErrorText(result.error) })
+        // Раздел переключится на смену пароля — эта форма исчезнет.
+        workspace.passwordChanged(true)
+        return
+      }
+      toasts.show({ kind: 'error', text: authErrorText(result.error) })
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+    }
+    setBusy(false)
+  }
+
+  return (
+    <form className="password-form" onSubmit={event => void submit(event)} noValidate>
+      <NewPasswordFields
+        password={next}
+        repeat={repeat}
+        onPassword={setNext}
+        onRepeat={setRepeat}
+        check={check}
+        busy={busy}
+        label="Новый пароль"
+        repeatLabel="Повторите пароль"
+      />
+      <Callout kind="warning">Восстановить забытый пароль нельзя — храните резервную копию вне этого компьютера.</Callout>
+      <div>
+        <Button type="submit" variant="primary" icon="lock" disabled={busy}>
+          {busy ? 'Сохранение…' : 'Задать пароль'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Смена пароля: текущий пароль, новый и повтор. */
+function ChangePasswordForm() {
   const toasts = useToasts()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -406,10 +536,7 @@ function PasswordSection() {
   const [currentError, setCurrentError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const lengthError = validateNewPassword(next)
-  const mismatch = repeat !== next
-  const showLength = submitted && lengthError !== null
-  const showMismatch = mismatch && (submitted || (repeat.length > 0 && repeat.length >= next.length))
+  const check = checkNewPassword(next, repeat, submitted)
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -420,7 +547,7 @@ function PasswordSection() {
       setCurrentError('Введите текущий пароль')
       return
     }
-    if (lengthError !== null || mismatch) return
+    if (check.lengthError !== null || check.mismatch) return
     setBusy(true)
     try {
       const result = await window.maytrail.changePassword(current, next)
@@ -443,56 +570,117 @@ function PasswordSection() {
   }
 
   return (
-    <SettingsSectionBlock id="password" title="Пароль" description="Без верного пароля данные маршрутов недоступны. Пользователь один.">
-      <form className="password-form" onSubmit={event => void submit(event)} noValidate>
+    <form className="password-form" onSubmit={event => void submit(event)} noValidate>
+      <label className="field">
+        <span className="field__label">Текущий пароль</span>
+        <input
+          className={`input${currentError !== null ? ' input--error' : ''}`}
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          readOnly={busy}
+          onChange={event => {
+            setCurrent(event.target.value)
+            setCurrentError(null)
+          }}
+        />
+        {currentError !== null && <span className="field__error">{currentError}</span>}
+      </label>
+      <NewPasswordFields
+        password={next}
+        repeat={repeat}
+        onPassword={setNext}
+        onRepeat={setRepeat}
+        check={check}
+        busy={busy}
+        label="Новый пароль"
+        repeatLabel="Повторите новый пароль"
+      />
+      <div>
+        <Button type="submit" variant="primary" disabled={busy}>
+          {busy ? 'Проверка…' : 'Сменить пароль'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Отключение пароля: подтверждение текущим паролем. */
+function DisablePasswordDialog({ onClose }: { onClose: () => void }) {
+  const workspace = useWorkspace()
+  const toasts = useToasts()
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (busy) return
+    if (password === '') {
+      setError('Введите текущий пароль')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await window.maytrail.disablePassword(password)
+      if (result.ok || result.error === 'no_password') {
+        if (result.ok) toasts.show({ kind: 'success', text: 'Пароль отключён. Приложение будет открываться без входа.' })
+        // Раздел переключится на «задать пароль» — окно закроется вместе с ним.
+        workspace.passwordChanged(false)
+        return
+      }
+      setError(result.error === 'wrong_password' ? 'Неверный пароль' : authErrorText(result.error))
+    } catch (reason) {
+      setError(describeError(reason))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <Modal
+      title="Отключить пароль?"
+      onClose={onClose}
+      dismissible={!busy}
+      width={420}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Отмена
+          </Button>
+          <Button type="submit" form="disable-password-form" variant="danger" icon="lockOpen" disabled={busy}>
+            {busy ? 'Проверка…' : 'Отключить пароль'}
+          </Button>
+        </>
+      }
+    >
+      <form id="disable-password-form" className="password-form" onSubmit={event => void submit(event)} noValidate>
+        <p className="muted">
+          Приложение будет открываться сразу: маршруты увидит любой, кто запустит MayTrail на этом компьютере.
+          Блокировка станет недоступна. Задать пароль снова можно в этом же разделе.
+        </p>
         <label className="field">
           <span className="field__label">Текущий пароль</span>
           <input
-            className={`input${currentError !== null ? ' input--error' : ''}`}
+            className={`input${error !== null ? ' input--error' : ''}`}
             type="password"
             autoComplete="current-password"
-            value={current}
+            value={password}
             readOnly={busy}
+            aria-invalid={error !== null}
             onChange={event => {
-              setCurrent(event.target.value)
-              setCurrentError(null)
+              setPassword(event.target.value)
+              setError(null)
             }}
           />
-          {currentError !== null && <span className="field__error">{currentError}</span>}
+          {error !== null && (
+            <span className="field__error" role="alert">
+              {error}
+            </span>
+          )}
         </label>
-        <label className="field">
-          <span className="field__label">Новый пароль</span>
-          <input
-            className={`input${showLength ? ' input--error' : ''}`}
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            readOnly={busy}
-            onChange={event => setNext(event.target.value)}
-          />
-          <span className={showLength ? 'field__error' : 'field__hint'}>
-            {lengthError === 'too_long' ? authErrorText('too_long') : PASSWORD_HINT}
-          </span>
-        </label>
-        <label className="field">
-          <span className="field__label">Повторите новый пароль</span>
-          <input
-            className={`input${showMismatch ? ' input--error' : ''}`}
-            type="password"
-            autoComplete="new-password"
-            value={repeat}
-            readOnly={busy}
-            onChange={event => setRepeat(event.target.value)}
-          />
-          {showMismatch && <span className="field__error">Пароли не совпадают</span>}
-        </label>
-        <div>
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? 'Проверка…' : 'Сменить пароль'}
-          </Button>
-        </div>
       </form>
-    </SettingsSectionBlock>
+    </Modal>
   )
 }
 
@@ -614,8 +802,8 @@ function BackupSection({ settings }: { settings: AppSettings }) {
       </SettingRow>
       {state.ageDays === null ? (
         <Callout kind="warning">
-          Резервной копии ещё нет. Восстановить забытый пароль нельзя — после передачи приложения копии делает
-          организатор; храните их вне этого компьютера.
+          Резервной копии ещё нет.{workspace.hasPassword && ' Восстановить забытый пароль нельзя.'} После передачи
+          приложения копии делает организатор — храните их вне этого компьютера.
         </Callout>
       ) : state.overdue ? (
         <Callout kind="warning">
@@ -624,8 +812,8 @@ function BackupSection({ settings }: { settings: AppSettings }) {
         </Callout>
       ) : (
         <Callout kind="info">
-          Храните копии вне этого компьютера. Пароль в копию не входит: после восстановления вход — по паролю того
-          компьютера, где копию восстановили.
+          Храните копии вне этого компьютера. Пароль в копию не входит: после восстановления вход остаётся таким,
+          как был на компьютере, где копию восстановили, — с паролем или без.
         </Callout>
       )}
       {candidate !== null && (
@@ -664,7 +852,7 @@ function BackupSection({ settings }: { settings: AppSettings }) {
             Маршруты, архив и настройки будут заменены данными копии. Перед этим текущие данные сохранятся в папке
             приложения — их можно будет вернуть так же, через «Восстановить…».
           </Callout>
-          <p className="muted backup-note">Пароль входа, кэш подложек и данные OpenStreetMap этого компьютера не изменятся.</p>
+          <p className="muted backup-note">Пароль входа (или работа без него), кэш подложек и данные OpenStreetMap этого компьютера не изменятся.</p>
         </Modal>
       )}
     </SettingsSectionBlock>

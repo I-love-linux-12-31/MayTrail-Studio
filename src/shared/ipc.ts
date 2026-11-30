@@ -41,9 +41,11 @@ export const IpcChannel = {
   OfflineStatus: 'offline:status',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
+  AuthSkipPassword: 'auth:skip-password',
   AuthLogin: 'auth:login',
   AuthLock: 'auth:lock',
   AuthChangePassword: 'auth:change-password',
+  AuthDisablePassword: 'auth:disable-password',
   GpxPickFiles: 'gpx:pick-files',
   GpxInspect: 'gpx:inspect',
   GpxSaveReport: 'gpx:save-report',
@@ -302,8 +304,11 @@ export interface TileCacheStats {
 
 // --- Настройки ---------------------------------------------------------------
 
-/** Настройки в том виде, в котором их видит интерфейс: без хэша и соли пароля. */
-export type AppSettings = Omit<Settings, 'passwordHash' | 'passwordSalt'>
+/**
+ * Настройки в том виде, в котором их видит интерфейс: без хэша и соли пароля.
+ * Режим входа интерфейс узнаёт из getAuthStatus.
+ */
+export type AppSettings = Omit<Settings, 'passwordHash' | 'passwordSalt' | 'passwordDisabled'>
 
 /** Поля настроек, которые интерфейс может менять через updateSettings. */
 export type AppSettingsPatch = Partial<
@@ -354,8 +359,8 @@ export interface BackupRestoreResult {
 
 /**
  * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
- * методов входа (кроме changePassword), до входа по паролю отклоняется
- * основным процессом (ФТ-12).
+ * методов входа (кроме changePassword и disablePassword), до входа по паролю
+ * отклоняется основным процессом (ФТ-12). Без пароля вход не нужен.
  */
 export interface MayTrailApi {
   osmLines(bounds: District): Promise<OsmMapLines>
@@ -377,16 +382,20 @@ export interface MayTrailApi {
   areaPrefetchStatus(): Promise<AreaPrefetchStatus>
 
   getAppInfo(): Promise<AppInfo>
-  /** Задан ли пароль и выполнен ли вход (ФТ-12). */
+  /** Задан ли пароль, сделан ли выбор при первом запуске и выполнен ли вход (ФТ-12). */
   getAuthStatus(): Promise<AuthStatus>
-  /** Первый запуск: создаёт пароль и открывает доступ. */
+  /** Задаёт пароль (первый запуск или работа без пароля) и открывает доступ. */
   createPassword(password: string): Promise<AuthResult>
+  /** Первый запуск: продолжить без пароля — приложение открывается сразу. */
+  skipPassword(): Promise<AuthResult>
   /** Вход по паролю. */
   login(password: string): Promise<AuthResult>
   /** Блокировка: до следующего входа данные недоступны. */
   lock(): Promise<void>
   /** Смена пароля (настройки): нужен верный текущий пароль. */
   changePassword(currentPassword: string, newPassword: string): Promise<AuthResult>
+  /** Отключение пароля (настройки): нужен верный текущий пароль. */
+  disablePassword(currentPassword: string): Promise<AuthResult>
   /** Открывает диалог выбора GPX-файлов (можно несколько); null — выбор отменён. */
   inspectGpxPaths(paths: string[]): Promise<GpxPickedFile[]>
   saveGpxReport(text: string): Promise<boolean>

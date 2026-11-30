@@ -9,7 +9,8 @@ import { Workspace } from './screens/workspace/Workspace'
 
 // Корень интерфейса: до входа по паролю — только экран входа (ФТ-12). После
 // блокировки рабочая область размонтируется целиком, вместе со всеми
-// загруженными в интерфейс данными маршрутов.
+// загруженными в интерфейс данными маршрутов. Без пароля рабочая область
+// открывается сразу, а блокировки нет.
 
 export function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
@@ -33,13 +34,22 @@ export function App() {
       })
   }, [refreshStatus])
 
+  const hasPassword = status?.hasPassword ?? false
+
   const lock = useCallback(() => {
+    // Без пароля войти обратно было бы нечем — блокировать нечего.
+    if (!hasPassword) return
     // Экран блокируется в любом случае: даже если основной процесс не ответил,
     // данные из интерфейса должны исчезнуть.
     window.maytrail
       .lock()
       .catch(() => undefined)
       .finally(() => setStatus(current => (current === null ? current : { ...current, unlocked: false })))
+  }, [hasPassword])
+
+  /** Доступ открыт: после входа, задания пароля или отказа от него. */
+  const unlocked = useCallback((withPassword: boolean) => {
+    setStatus({ hasPassword: withPassword, setupRequired: false, unlocked: true })
   }, [])
 
   if (startupError !== null) {
@@ -54,12 +64,12 @@ export function App() {
   return (
     <ToastProvider>
       {status.unlocked ? (
-        <Workspace appInfo={appInfo} onLock={lock} />
+        <Workspace appInfo={appInfo} hasPassword={status.hasPassword} onLock={lock} onPasswordChanged={unlocked} />
       ) : (
         <AuthScreen
           hasPassword={status.hasPassword}
           version={appInfo?.version ?? null}
-          onUnlocked={() => setStatus({ hasPassword: true, unlocked: true })}
+          onUnlocked={unlocked}
           onStale={refreshStatus}
         />
       )}

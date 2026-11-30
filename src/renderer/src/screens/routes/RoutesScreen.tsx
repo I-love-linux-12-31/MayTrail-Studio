@@ -109,7 +109,7 @@ export function RoutesScreen() {
           Новый маршрут
         </Button>
         <IconButton icon="settings" label="Настройки" onClick={() => workspace.openSettings()} />
-        <IconButton icon="lock" label="Заблокировать (Ctrl+L)" onClick={workspace.lock} />
+        {workspace.hasPassword && <IconButton icon="lock" label="Заблокировать (Ctrl+L)" onClick={workspace.lock} />}
       </header>
 
       <div className="routes-body">

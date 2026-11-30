@@ -22,6 +22,11 @@ export interface WorkspaceApi {
   navigate: (screen: Screen) => void
   /** Настройки с возвратом на текущий экран. */
   openSettings: (section?: SettingsSection) => void
+  /** Задан ли пароль входа; без пароля блокировки нет (ФТ-12). */
+  hasPassword: boolean
+  /** Пароль задан или отключён в настройках. */
+  passwordChanged: (hasPassword: boolean) => void
+  /** Блокировка; без пароля ничего не делает. */
   lock: () => void
 }
 

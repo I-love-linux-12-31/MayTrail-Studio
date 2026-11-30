@@ -34,10 +34,12 @@ const api: MayTrailApi = {
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),
+  skipPassword: () => ipcRenderer.invoke(IpcChannel.AuthSkipPassword),
   login: password => ipcRenderer.invoke(IpcChannel.AuthLogin, { password }),
   lock: () => ipcRenderer.invoke(IpcChannel.AuthLock),
   changePassword: (currentPassword, newPassword) =>
     ipcRenderer.invoke(IpcChannel.AuthChangePassword, { currentPassword, newPassword }),
+  disablePassword: currentPassword => ipcRenderer.invoke(IpcChannel.AuthDisablePassword, { currentPassword }),
   pickGpxFiles: folder => ipcRenderer.invoke(IpcChannel.GpxPickFiles, folder),
   inspectGpxPaths: paths => ipcRenderer.invoke(IpcChannel.GpxInspect, paths),
   saveGpxReport: text => ipcRenderer.invoke(IpcChannel.GpxSaveReport, text),

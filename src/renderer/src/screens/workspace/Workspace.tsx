@@ -13,10 +13,14 @@ import { WorkspaceContext, type Screen, type SettingsSection, type WorkspaceApi 
 
 interface WorkspaceProps {
   appInfo: AppInfo | null
+  /** Задан ли пароль входа: без него блокировки нет. */
+  hasPassword: boolean
   onLock: () => void
+  /** Пароль задан или отключён в настройках. */
+  onPasswordChanged: (hasPassword: boolean) => void
 }
 
-export function Workspace({ appInfo, onLock }: WorkspaceProps) {
+export function Workspace({ appInfo, hasPassword, onLock, onPasswordChanged }: WorkspaceProps) {
   const toasts = useToasts()
   const [screen, setScreen] = useState<Screen>({ name: 'routes' })
   const [settings, setSettings] = useState<AppSettings | null>(null)
@@ -30,8 +34,10 @@ export function Workspace({ appInfo, onLock }: WorkspaceProps) {
       })
   }, [toasts])
 
-  // Ctrl+L — заблокировать приложение (то же, что кнопка с замком).
+  // Ctrl+L — заблокировать приложение (то же, что кнопка с замком). Без пароля
+  // блокировки нет.
   useEffect(() => {
+    if (!hasPassword) return
     function onKeyDown(event: KeyboardEvent): void {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.code === 'KeyL') {
         event.preventDefault()
@@ -40,7 +46,7 @@ export function Workspace({ appInfo, onLock }: WorkspaceProps) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onLock])
+  }, [hasPassword, onLock])
 
   const saveSettings = useCallback(async (patch: AppSettingsPatch): Promise<AppSettings> => {
     const updated = await window.maytrail.updateSettings(patch)
@@ -66,9 +72,11 @@ export function Workspace({ appInfo, onLock }: WorkspaceProps) {
           // Из настроек в настройки не возвращаемся.
           back: current.name === 'settings' ? current.back : current
         })),
+      hasPassword,
+      passwordChanged: onPasswordChanged,
       lock: onLock
     }),
-    [appInfo, settings, saveSettings, refreshSettings, onLock]
+    [appInfo, settings, saveSettings, refreshSettings, hasPassword, onPasswordChanged, onLock]
   )
 
   return <WorkspaceContext.Provider value={api}>{renderScreen(screen)}</WorkspaceContext.Provider>

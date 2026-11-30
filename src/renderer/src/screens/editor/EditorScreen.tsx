@@ -612,7 +612,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       },
       { label: 'Переименовать', icon: 'pencil', disabled: !details, onSelect: () => setDialog({ kind: 'renameRoute' }) },
       { kind: 'separator' },
-      { label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock },
+      ...(workspace.hasPassword ? [{ label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock } as const] : []),
       { label: 'Закрыть маршрут', icon: 'chevronLeft', onSelect: () => workspace.navigate({ name: 'routes' }) }
     ]
   }
