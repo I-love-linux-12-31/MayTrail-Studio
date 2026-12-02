@@ -1,3 +1,4 @@
+import { net } from 'electron'
 import { IpcChannel } from '@shared/ipc'
 import { handleProtected } from '../auth/guard'
 import { osmStatus, startOsmDownload, stopOsmDownload } from './download'
@@ -15,7 +16,10 @@ const trailHighways = new Set(['path', 'footway', 'track', 'steps', 'bridleway']
 
 export function registerOsmIpc(): void {
   handleProtected(IpcChannel.OsmStatus, osmStatus)
-  handleProtected(IpcChannel.OsmDownload, (_event, area) => startOsmDownload(area))
+  handleProtected(IpcChannel.OsmDownload, (_event, area) => {
+    if (!net.isOnline()) throw new Error('Для обновления OpenStreetMap нужен интернет')
+    return startOsmDownload(area)
+  })
   handleProtected(IpcChannel.OsmStop, () => { stopOsmDownload(); return osmStatus() })
   handleProtected(IpcChannel.OsmCacheStats, trailCacheStats)
   handleProtected(IpcChannel.OsmCacheClear, (_event, scope) => clearTrailCache(scope))

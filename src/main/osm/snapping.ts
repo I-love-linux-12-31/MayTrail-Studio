@@ -398,6 +398,5 @@ export function applySnap(original: Segment, owners: Variant[], requested: unkno
   if (candidate.startConnector) segment = splitSegment(getSegment(segment.id)!, owners, 1, points[1]).tail
   const parts = candidate.parts ?? [{ osmId: candidate.osmId, surface: candidate.surface, endIndex: candidate.points.length - 1 }]
   bindSegmentWays(segment.id, candidate.points, parts)
-  return { segmentId: segment.id, snappedM: polylineLengthM(candidate.points),
-    totalM: Math.max(0, originalM - oldLength) + length }
+  return { segmentId: segment.id, snappedM: polylineLengthM(candidate.points), totalM: candidate.lengthM }
 }

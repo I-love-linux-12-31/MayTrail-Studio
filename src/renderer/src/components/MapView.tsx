@@ -105,12 +105,18 @@ export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = 
       maxNativeZoom: activeDef.maxZoom,
       maxZoom: MAP_MAX_ZOOM,
       attribution: activeDef.attribution,
-      onUnavailable: () => callbacksRef.current.onLayerUnavailable?.(activeDef.id)
+      onUnavailable: () => {
+        if (tileLayerRef.current === tileLayer && navigator.onLine) callbacksRef.current.onLayerUnavailable?.(activeDef.id)
+      }
     })
     tileLayer.addTo(map)
     tileLayerRef.current = tileLayer
 
+    // После подключения загружаем видимую область, даже если пользователь не двигал карту.
+    const retry = () => tileLayer.redraw()
+    window.addEventListener('online', retry)
     return () => {
+      window.removeEventListener('online', retry)
       tileLayer.remove()
       tileLayerRef.current = null
     }

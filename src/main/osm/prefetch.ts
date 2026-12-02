@@ -1,3 +1,4 @@
+import { net } from 'electron'
 import type { RouteDetails } from '@shared/ipc'
 import type { Position } from '@shared/model'
 import { DEFAULT_MAP_DISTRICT, type District } from '@shared/osm'
@@ -28,7 +29,7 @@ function crosses(a: Position, b: Position, area: District) {
 let lastAttempt: { routeId: number; district: string } | null = null
 
 export function prefetchRouteRoads({ route, segments }: RouteDetails, opening = true, fetchWays = createOverpassFetcher()) {
-  if (route.isArchive || route.doNotSnap) return
+  if (route.isArchive || route.doNotSnap || !net.isOnline()) return
   const { district, loadedDistrict, running } = osmStatus()
   const key = JSON.stringify(district)
   if (!opening && lastAttempt?.routeId === route.id && lastAttempt.district === key) return

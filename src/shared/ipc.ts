@@ -180,7 +180,7 @@ export interface VariantDetails extends Variant {
 
 export type VariantAction =
   | { kind: 'approve'; previousId: number | null }
-  | { kind: 'rename'; name: string }
+  | { kind: 'rename'; name: string; confirmedVariantId?: number }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
 export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }

@@ -20,6 +20,7 @@ export interface CachedTileLayerOptions extends L.TileLayerOptions {
 
 export class CachedTileLayer extends L.TileLayer {
   private consecutiveErrors = 0
+  private reportedUnavailable = false
 
   constructor(options: CachedTileLayerOptions) {
     // Шаблон URL не используется: createTile переопределён и ходит через IPC.
@@ -32,12 +33,14 @@ export class CachedTileLayer extends L.TileLayer {
     const tile = document.createElement('div')
     tile.className = 'map-tile' // 'leaflet-tile' и размеры добавит GridLayer._initTile
 
-    const { layerDef, onUnavailable } = this.options as CachedTileLayerOptions
+    const { layerDef } = this.options as CachedTileLayerOptions
     window.maytrail
       .getTile(layerDef.id, coords.z, coords.x, coords.y)
       .then((result: TileResult) => {
+        if (!tile.isConnected) return
         if (result.ok) {
           this.consecutiveErrors = 0
+          if (!result.fromCache) this.reportedUnavailable = false
           const type = result.ext === 'jpg' ? 'image/jpeg' : 'image/png'
           // Копия в Uint8Array<ArrayBuffer>: Uint8Array<ArrayBufferLike> из
           // контракта IPC не подставляется в BlobPart напрямую.
@@ -53,12 +56,14 @@ export class CachedTileLayer extends L.TileLayer {
           return
         }
 
-        if (result.reason === 'network') {
+        if (result.reason === 'network' && navigator.onLine) {
+          tile.dataset.networkError = 'true'
           this.consecutiveErrors += 1
           if (this.consecutiveErrors >= NETWORK_ERROR_LIMIT) {
-            this.consecutiveErrors = 0
-            onUnavailable?.()
+            this.reportUnavailable()
           }
+        } else {
+          this.consecutiveErrors = 0
         }
         tile.classList.add('map-tile--missing')
         done(undefined, tile)
@@ -73,14 +78,30 @@ export class CachedTileLayer extends L.TileLayer {
   }
 
   onAdd(map: L.Map): this {
-    const result = super.onAdd(map)
+    this.on('load', this.checkVisibleTiles)
     this.on('tileunload', this.handleTileUnload)
-    return result
+    return super.onAdd(map)
   }
 
   onRemove(map: L.Map): this {
+    this.off('load', this.checkVisibleTiles)
+    super.onRemove(map)
     this.off('tileunload', this.handleTileUnload)
-    return super.onRemove(map)
+    return this
+  }
+
+  private reportUnavailable(): void {
+    if (this.reportedUnavailable || !navigator.onLine) return
+    this.reportedUnavailable = true
+    const { onUnavailable } = this.options as CachedTileLayerOptions
+    onUnavailable?.()
+  }
+
+  // Даже в маленьком окне все видимые тайлы могут ответить ошибкой до достижения порога.
+  private checkVisibleTiles = (): void => {
+    const tiles = this.getContainer()?.querySelectorAll<HTMLElement>('.map-tile')
+    if (tiles?.length && Array.from(tiles).every(tile => tile.dataset.networkError))
+      this.reportUnavailable()
   }
 
   /** blob:-URL живёт, пока тайл на карте; ушедший с экрана освобождаем. */

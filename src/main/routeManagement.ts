@@ -1,3 +1,4 @@
+import { confirmVariantEdit } from './variantEdit'
 import { variantLines } from '@shared/variantPath'
 import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
@@ -82,7 +83,13 @@ export function manageVariant(routeId: number, req: Record<string, unknown>): vo
       approveVariant(routeId, id)
       return
     }
-    case 'rename': updateVariant(id, { name: readName(req.name) }); return
+    case 'rename': {
+      const name = readName(req.name)
+      if (variant.name === name) return
+      if (variant.status !== 'archived') confirmVariantEdit([variant], req.confirmedVariantId)
+      updateVariant(id, { name })
+      return
+    }
     case 'duplicate': {
       const copy = createVariant({ routeId, name: variant.name ? `${variant.name} (копия)` : null })
       const links = listVariantSegments(id)

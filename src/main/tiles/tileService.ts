@@ -4,6 +4,7 @@
 // Потребитель (IPC) получает готовый TileResult и не знает, откуда тайл.
 // Одинаковые параллельные запросы схлопываются в один поход по сети.
 
+import { net } from 'electron'
 import type { TileResult } from '@shared/ipc'
 import { diskCacheStore, diskTileCache } from './diskCache'
 import { remoteTileProvider } from './remoteProvider'
@@ -32,6 +33,8 @@ async function loadTile(request: TileRequest): Promise<TileResult> {
   const cached = await diskTileCache.getTile(request)
   if (cached !== null) return { ok: true, data: cached.data, ext: cached.ext, fromCache: true }
 
+  if (!net.isOnline()) return { ok: false, reason: 'miss' }
+
   for (const provider of remoteProviders) {
     if (!provider.layers.includes(request.layer)) continue
 
@@ -41,7 +44,7 @@ async function loadTile(request: TileRequest): Promise<TileResult> {
     } catch (error) {
       // Сбой сети у спутника — сигнал для переключения на OSM (5.3 ТЗ);
       // нестандартные ошибки провайдера приравниваем к промаху.
-      if (error instanceof RemoteTileError) return { ok: false, reason: 'network', message: error.message }
+      if (error instanceof RemoteTileError && net.isOnline()) return { ok: false, reason: 'network', message: error.message }
       return { ok: false, reason: 'miss' }
     }
     if (payload === null) continue

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
-import { app } from 'electron'
+import { app, net } from 'electron'
 import { closeDatabase, openDatabase } from '../src/main/database'
 import { SCHEMA_VERSION, runMigrations } from '../src/main/schema'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
@@ -16,6 +16,8 @@ import {
   startAreaPrefetch,
   stopAreaPrefetch
 } from '../src/main/offline/areaPrefetch'
+import { getTile } from '../src/main/tiles/tileService'
+import { remoteTileProvider } from '../src/main/tiles/remoteProvider'
 import { diskCacheStore } from '../src/main/tiles/diskCache'
 import { listOsmWaysInBounds, replaceOsmWays, saveEditorCells, updateSettings, type OsmWayInput } from '../src/main/repository'
 import { latToTileY, lngToTileX, rangeSize, tileRange } from '../src/shared/tileGrid'
@@ -238,4 +240,37 @@ export function testInDistrictMigration(): void {
   db.close()
   assert.deepEqual(openDatabase().prepare('SELECT in_district FROM osm_way ORDER BY id').pluck().all(), [1, 1, 0])
   assert.equal(openDatabase().pragma('user_version', { simple: true }), SCHEMA_VERSION)
+}
+
+export async function testDisconnectedMap() {
+  const cached = { layer: 'google_sat', z: 2, x: 1, y: 1 } as const
+  const image = { data: Buffer.from([255, 216, 255, 217]), ext: 'jpg' } as const
+  await diskCacheStore.store(cached, image)
+  const points: Position[] = [[60.5, 56.8], [60.51, 56.8]]
+  saveEditorCells(['another-cell'], [way('801', ...points)])
+  const id = createEmptyRoute({ name: 'Частичный кэш', year: 2027, doNotSnap: false })
+  const { segments: [segment] } = drawRouteLine({ routeId: id, existingVariantCount: 0, points })
+
+  const wasOnline = net.isOnline, remote = remoteTileProvider.getTile
+  let tileRequests = 0, roadRequests = 0
+  try {
+    net.isOnline = () => false
+    remoteTileProvider.getTile = async () => { tileRequests++; return image }
+    assert.deepEqual(await getTile(cached), { ok: true, ...image, fromCache: true })
+    const missing = { ...cached, x: 2 }
+    assert.deepEqual(await getTile(missing), { ok: false, reason: 'miss' })
+    assert.equal(tileRequests, 0)
+    const candidates = await searchSegmentRoads(segment.id, new AbortController().signal, () => {},
+      async () => { roadRequests++; return [] })
+    assert.equal(candidates[0]?.osmId, '801')
+    assert.equal(roadRequests, 0)
+
+    net.isOnline = () => true
+    assert.deepEqual(await getTile(missing), { ok: true, ...image, fromCache: false })
+    assert.deepEqual(await getTile(missing), { ok: true, ...image, fromCache: true })
+    assert.equal(tileRequests, 1)
+  } finally {
+    net.isOnline = wasOnline
+    remoteTileProvider.getTile = remote
+  }
 }

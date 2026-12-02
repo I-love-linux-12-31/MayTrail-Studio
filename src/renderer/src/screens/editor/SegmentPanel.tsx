@@ -3,7 +3,7 @@ import { Icon } from '../../components/Icon'
 import { snapCandidateMetrics, type SnapCandidate, type SnapProgress } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
 import { formatDuration, formatKm } from '../../lib/format'
-import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
+import { SURFACE_TITLE, type SegmentStats } from '@shared/routeStats'
 
 
 interface SegmentPanelProps {
