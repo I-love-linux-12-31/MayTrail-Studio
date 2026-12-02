@@ -404,6 +404,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     <div className="editor-screen">
       <MapView
         layer={basemap.layer}
+        layerRevision={basemap.layerRevision}
         onLayerUnavailable={basemap.onUnavailable}
         dimTiles={basemap.dimTiles}
         onMapClick={() => {

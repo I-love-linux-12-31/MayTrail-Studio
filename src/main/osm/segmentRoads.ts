@@ -1,4 +1,5 @@
 import { net } from 'electron'
+import { OfflineDownloadError } from '../offline/connection'
 import type { Position } from '@shared/model'
 import type { District, SnapCandidate, SnapProgress } from '@shared/osm'
 import { getLoadedDistrict, getSettings, hasEditorCell, saveEditorCells } from '../repository'
@@ -127,7 +128,7 @@ export async function loadRoadCorridor(points: Position[], tolerance: number, si
         ways = await fetchWays(bounds, signal)
       } catch (reason) {
         signal.throwIfAborted()
-        if (!net.isOnline()) return
+        if (reason instanceof OfflineDownloadError || !net.isOnline()) return
         if (districtChanged()) break
         if (attempt > 0 || !(reason instanceof OverpassUnavailable) || !reason.retryableGateway || performance.now() - started >= 4000) throw reason
         progress({ completed, total: pending.length, retrying: true })

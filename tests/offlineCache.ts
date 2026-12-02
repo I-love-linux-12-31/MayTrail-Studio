@@ -29,7 +29,8 @@ function way(id: string, ...points: Position[]): OsmWayInput {
 }
 
 async function finished(): Promise<void> {
-  for (let i = 0; i < 1000 && isAreaPrefetchRunning(); i++) await new Promise(resolve => setImmediate(resolve))
+  const deadline = Date.now() + 5000
+  while (isAreaPrefetchRunning() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(isAreaPrefetchRunning(), false, 'загрузка области не завершилась')
 }
 
@@ -258,7 +259,7 @@ export async function testDisconnectedMap() {
     remoteTileProvider.getTile = async () => { tileRequests++; return image }
     assert.deepEqual(await getTile(cached), { ok: true, ...image, fromCache: true })
     const missing = { ...cached, x: 2 }
-    assert.deepEqual(await getTile(missing), { ok: false, reason: 'miss' })
+    assert.deepEqual(await getTile(missing), { ok: false, reason: 'offline' })
     assert.equal(tileRequests, 0)
     const candidates = await searchSegmentRoads(segment.id, new AbortController().signal, () => {},
       async () => { roadRequests++; return [] })
@@ -269,6 +270,47 @@ export async function testDisconnectedMap() {
     assert.deepEqual(await getTile(missing), { ok: true, ...image, fromCache: false })
     assert.deepEqual(await getTile(missing), { ok: true, ...image, fromCache: true })
     assert.equal(tileRequests, 1)
+  } finally {
+    net.isOnline = wasOnline
+    remoteTileProvider.getTile = remote
+  }
+}
+
+export async function testAreaDisconnectAndResume() {
+  const plan = request({ trails: false, layers: ['osm'], minZoom: 14, maxZoom: 14 })
+  const total = estimateAreaPrefetch(plan).totalTiles
+  assert.ok(total > 2)
+  const wasOnline = net.isOnline, remote = remoteTileProvider.getTile
+  let online = true, attempts = 0
+  try {
+    net.isOnline = () => online
+    const image = { data: Buffer.from([137, 80, 78, 71]), ext: 'png' }
+    remoteTileProvider.getTile = async () => {
+      if (++attempts === 1) return image
+      online = false
+      throw new Error('Соединение прервано')
+    }
+    startAreaPrefetch(plan)
+    await finished()
+    const interrupted = areaPrefetchStatus()
+    assert.equal(interrupted.phase, 'stopped')
+    assert.match(interrupted.error ?? '', /интернет/i)
+    assert.equal(interrupted.tiles.downloaded, 1)
+    assert.equal(interrupted.tiles.missing, 0)
+    assert.deepEqual(interrupted.layerErrors, [])
+    assert.equal(estimateAreaPrefetch(plan).downloadTiles, total - 1)
+
+    attempts = 0
+    online = true
+    remoteTileProvider.getTile = async () => { attempts++; return image }
+    startAreaPrefetch(plan)
+    await finished()
+    const resumed = areaPrefetchStatus()
+    assert.equal(resumed.phase, 'done')
+    assert.equal(resumed.error, null)
+    assert.equal(resumed.tiles.cached, 1)
+    assert.equal(resumed.tiles.downloaded, total - 1)
+    assert.equal(attempts, total - 1)
   } finally {
     net.isOnline = wasOnline
     remoteTileProvider.getTile = remote

@@ -695,6 +695,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     <div className="editor-screen">
       <MapView
         layer={basemap.layer}
+        layerRevision={basemap.layerRevision}
         onLayerUnavailable={basemap.onUnavailable}
         brightness={brightness}
         dimTiles={basemap.dimTiles}

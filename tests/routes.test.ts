@@ -1,8 +1,8 @@
-import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
+import { testDistrictDisconnect, testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testNeighbourYearSearch, testWholeArchiveSearch, testWholeArchiveSearchDuration } from './archiveSearch'
 import { testCompareRouteEditing } from './compareEditing'
-import { testDisconnectedMap, testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
+import { testAreaDisconnectAndResume, testDisconnectedMap, testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface, testSurfaceTravelTime } from './routeApprovalAndSurface'
 import { testReversedPartAfterCut, testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
@@ -243,12 +243,14 @@ async function run(): Promise<void> {
   await withTestDatabase(testSnapEndpoints)
   await withTestDatabase(testSnapSharedAnchors)
   await withTestDatabase(testSnapTrailBoundary)
+  await withTestDatabase(testDistrictDisconnect)
   await withTestDatabase(testOsm)
   console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
   await withTestDatabase(testTileGrid)
   await withTestDatabase(testTrailCache)
   await withTestDatabase(testInDistrictMigration)
   console.log('OK: кэш троп — состав, очистка вне района и всех данных OSM без потери дорог района')
+  await withTestDatabase(testAreaDisconnectAndResume)
   await withTestDatabase(testDisconnectedMap)
   await withTestDatabase(testAreaPrefetchTrails)
   await withTestDatabase(testAreaPrefetchTiles)
