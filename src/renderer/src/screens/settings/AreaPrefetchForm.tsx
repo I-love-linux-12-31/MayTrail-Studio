@@ -11,6 +11,7 @@ import type { District } from '@shared/osm'
 import { tileLayerDef } from '@shared/tileLayers'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout } from '../../components/ui'
+import { useOnline } from '../../lib/useOnline'
 import { describeError, formatBytes, plural } from '../../lib/format'
 
 // Заблаговременная загрузка области (ФТ-06, ФТ-15): тропы OSM для привязки и
@@ -69,6 +70,7 @@ interface AreaPrefetchFormProps {
 }
 
 export function AreaPrefetchForm({ initialArea, initialLabel }: AreaPrefetchFormProps) {
+  const online = useOnline()
   const toasts = useToasts()
   const [fields, setFields] = useState<string[] | null>(initialArea ? fieldsOf(initialArea) : null)
   const [district, setDistrict] = useState<District | null>(null)
@@ -135,7 +137,7 @@ export function AreaPrefetchForm({ initialArea, initialLabel }: AreaPrefetchForm
   }, [requestKey, running, fields])
 
   async function start(): Promise<void> {
-    if (request === null || pending) return
+    if (request === null || pending || !online) return
     setPending(true)
     try {
       setStatus(await window.maytrail.startAreaPrefetch(request))
@@ -273,14 +275,15 @@ export function AreaPrefetchForm({ initialArea, initialLabel }: AreaPrefetchForm
         {running ? (
           <Button icon="x" disabled={pending} onClick={() => void stop()}>Остановить</Button>
         ) : (
-          <Button variant="primary" icon="download" disabled={pending || request === null || estimate === null || estimate.blocker !== null || nothingToDo}
+          <Button variant="primary" icon="download" disabled={!online || pending || request === null || estimate === null || estimate.blocker !== null || nothingToDo}
             onClick={() => void start()}>
             Загрузить область
           </Button>
         )}
         <span className="muted prefetch__note">
           {running ? 'Загрузка продолжится, даже если закрыть это окно'
-            : nothingToDo ? 'Область уже полностью в кэше' : 'Нужен интернет. Загрузка идёт в фоне'}
+            : nothingToDo ? 'Область уже полностью в кэше'
+            : !online ? 'Нет интернета. Загрузка области доступна после подключения.' : 'Нужен интернет. Загрузка идёт в фоне'}
         </span>
       </div>
     </div>

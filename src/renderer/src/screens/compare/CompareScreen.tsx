@@ -20,7 +20,7 @@ import { MapView } from '../../components/MapView'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, LineSwatch } from '../../components/ui'
 import { describeError, formatKm } from '../../lib/format'
-import { computeVariantStats, speedsOf, variantGeometry } from '../../lib/routeStats'
+import { computeVariantStats, speedsOf, variantGeometry } from '@shared/routeStats'
 import { MapToolbar, TOOLS, type ToolId } from '../editor/MapToolbar'
 import { useBasemap } from '../editor/useBasemap'
 import { useWorkspace } from '../workspace/WorkspaceContext'
@@ -404,6 +404,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     <div className="editor-screen">
       <MapView
         layer={basemap.layer}
+        layerRevision={basemap.layerRevision}
         onLayerUnavailable={basemap.onUnavailable}
         dimTiles={basemap.dimTiles}
         onMapClick={() => {

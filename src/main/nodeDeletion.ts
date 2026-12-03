@@ -2,6 +2,7 @@ import { confirmVariantEdit } from './variantEdit'
 import { createHash } from 'node:crypto'
 import type { NodeDeletionPreview, SegmentDetails } from '@shared/ipc'
 import { hadSnap, isPosition, type Position } from '@shared/model'
+import { projectOnEdge } from '@shared/magneticLine'
 import { nodeConnections, variantSteps } from '@shared/variantPath'
 import { saveVariantParts } from './routeTopology'
 import { getRouteDetails } from './routeOverview'
@@ -9,12 +10,12 @@ import { createNode, createSegment, createSurface, deleteNode, deleteSegment, de
   polylineLengthM, updateSegment, type SegmentInput } from './repository'
 
 /** Сохраняем ручную разметку только на сохранившейся части исходной линии. */
-function copySurfaces(source: SegmentDetails, target: number, from: number, to: number, offset = 0, reverse = false) {
+function copySurfaces(source: SegmentDetails, target: number, from: number, to: number, offset = 0, reverse = false, scale = 1) {
   for (const surface of source.surfaces) {
     const a = Math.max(from, surface.fromM), b = Math.min(to, surface.toM)
     if (surface.source !== 'manual' || a >= b) continue
-    createSurface({ ...surface, segmentId: target, fromM: offset + (reverse ? to - b : a - from),
-      toM: offset + (reverse ? to - a : b - from) })
+    createSurface({ ...surface, segmentId: target, fromM: (offset + (reverse ? to - b : a - from)) * scale,
+      toM: (offset + (reverse ? to - a : b - from)) * scale })
   }
 }
 
@@ -30,6 +31,7 @@ const JOINED = Symbol('joined segment')
 
 interface JoinedSegment {
   input: SegmentInput
+  surfaceScale: number
   surfaces: { source: SegmentDetails; from: number; to: number; offset: number; reverse: boolean }[]
 }
 
@@ -62,11 +64,18 @@ function planDeletion(routeId: number, request: Record<string, unknown>) {
     const coordinates = [...first, ...second]
     const lengthM = polylineLengthM(coordinates)
     if (lengthM > 0) {
+      // На прямой удаление промежуточного узла сохраняет обе исходные части дороги.
+      const straight = projectOnEdge([node.lng, node.lat], first[first.length - 1], second[0]).distance < 1e-6
+      const leftRange = straight ? { from: 0, to: polylineLengthM(pair[0].geometry.coordinates) } : left
+      const rightRange = straight ? { from: 0, to: polylineLengthM(pair[1].geometry.coordinates) } : right
+      const rightOffset = straight ? leftRange.to : lengthM - (rightRange.to - rightRange.from)
       joined = { input: { routeId, startNodeId: trunk.steps[turn - 1].start, endNodeId: trunk.steps[turn].end,
         geometry: { type: 'LineString', coordinates }, lengthM, state: pair.some(hadSnap) ? 'snap_outdated' : 'not_snapped',
-        doNotSnap: pair.some(s => s.doNotSnap) }, surfaces: [
-          { source: pair[0], from: left.from, to: left.to, offset: 0, reverse: reverseLeft },
-          { source: pair[1], from: right.from, to: right.to, offset: lengthM - (right.to - right.from), reverse: reverseRight }
+        doNotSnap: pair.some(s => s.doNotSnap) },
+        surfaceScale: straight ? lengthM / (leftRange.to + rightRange.to) : 1,
+        surfaces: [
+          { source: pair[0], from: leftRange.from, to: leftRange.to, offset: 0, reverse: reverseLeft },
+          { source: pair[1], from: rightRange.from, to: rightRange.to, offset: rightOffset, reverse: reverseRight }
         ] }
     }
   }
@@ -113,7 +122,7 @@ export function deleteEditorNode(routeId: number, request: Record<string, unknow
   confirmVariantEdit(groups.map(g => g.variant), request.confirmedVariantId)
   const joinedId = joined && createSegment(joined.input).id
   if (joined && joinedId !== undefined) {
-    for (const { source, from, to, offset, reverse } of joined.surfaces) copySurfaces(source, joinedId, from, to, offset, reverse)
+    for (const { source, from, to, offset, reverse } of joined.surfaces) copySurfaces(source, joinedId, from, to, offset, reverse, joined.surfaceScale)
   }
   const touchedNodes = new Set([node.id])
   const newNode = ([lng, lat]: Position) => createNode(routeId, lat, lng).id

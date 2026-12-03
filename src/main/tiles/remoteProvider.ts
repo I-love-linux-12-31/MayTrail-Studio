@@ -110,7 +110,7 @@ async function getTile(request: TileRequest): Promise<TilePayload | null> {
   // Тайла нет у провайдера (за пределами покрытия) — промах, не сбой.
   if (response.status === 404 || response.status === 204) return null
   if (response.status !== 200) throw new RemoteTileError(`Слой «${def.title}»: HTTP ${response.status}`)
-  if (!looksLikeImage(response.body)) return null
+  if (!looksLikeImage(response.body)) throw new RemoteTileError(`Слой «${def.title}»: сервер вернул ответ без изображения`)
 
   return { data: response.body, ext: def.ext }
 }

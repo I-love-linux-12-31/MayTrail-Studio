@@ -180,7 +180,7 @@ export interface VariantDetails extends Variant {
 
 export type VariantAction =
   | { kind: 'approve'; previousId: number | null }
-  | { kind: 'rename'; name: string }
+  | { kind: 'rename'; name: string; confirmedVariantId?: number }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
 export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
@@ -277,14 +277,13 @@ export interface RouteExportResult {
 // --- Подложки карты (ФТ-01, ФТ-15) -------------------------------------------
 
 /**
- * Ответ на запрос тайла: байты и формат (из кэша или из сети) либо причина
- * отсутствия. miss — тайла нет ни в кэше, ни у провайдера (офлайн, за
- * пределами покрытия): показывается серая заглушка «нет в кэше» (5.3 ТЗ);
- * network — сбой слоя, сигнал для переключения на OpenStreetMap.
+ * При попадании в кэш или успешной загрузке возвращаются байты изображения.
+ * offline означает промах кэша без сети, miss — отсутствие тайла у источника.
+ * Для обоих карта показывает «нет в кэше». Только network означает сбой слоя.
  */
 export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
-  | { ok: false; reason: 'miss' | 'network'; message?: string }
+  | { ok: false; reason: 'miss' | 'offline' | 'network'; message?: string }
 
 /** Статистика кэша одного слоя подложки (ФТ-15). */
 export interface TileLayerStats {

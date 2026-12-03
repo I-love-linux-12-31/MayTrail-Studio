@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { net } from 'electron'
 import { drawingNetwork } from '../src/shared/magneticLine'
 import { closeDatabase, openDatabase } from '../src/main/database'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
@@ -11,7 +12,7 @@ import { prefetchRouteRoads } from '../src/main/osm/prefetch'
 import { manageRoute } from '../src/main/routeManagement'
 import { findSnap } from '../src/main/osm/snapping'
 import { editRouteSegment } from '../src/main/segmentEditing'
-import { createSurface, replaceOsmWays, setVariantSegments, updateVariant, type OsmWayInput } from '../src/main/repository'
+import { listOsmWaysInBounds, createSurface, replaceOsmWays, setVariantSegments, updateVariant, type OsmWayInput } from '../src/main/repository'
 import type { Position } from '../src/shared/model'
 
 function way(id: string, ...points: Position[]): OsmWayInput {
@@ -264,6 +265,36 @@ async function idle() {
   for (let i = 0; i < 100 && osmStatus().running; i++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.equal(osmStatus().running, false)
 }
+export async function testDistrictDisconnect() {
+  const district = { minLat: 56, minLng: 60, maxLat: 56.15, maxLng: 60.1 }
+  const road = way('7', [60, 56], [60.01, 56.01])
+  startOsmDownload(district, async () => [road])
+  await idle()
+  const before = osmStatus()
+  const wasOnline = net.isOnline
+  let calls = 0
+  try {
+    const disconnect = createOverpassFetcher(async () => {
+      calls++
+      net.isOnline = () => false
+      throw new Error('Соединение прервано')
+    })
+    startOsmDownload(district, disconnect)
+    await idle()
+    assert.equal(calls, 1)
+    assert.match(osmStatus().error ?? '', /интернет/i)
+    assert.deepEqual(osmStatus().loadedDistrict, before.loadedDistrict)
+    assert.equal(osmStatus().updatedAt, before.updatedAt)
+    assert.equal(listOsmWaysInBounds(district)[0].osmId, road.osmId)
+  } finally {
+    net.isOnline = wasOnline
+  }
+  startOsmDownload(district, async () => [])
+  await idle()
+  assert.equal(osmStatus().error, null)
+  assert.deepEqual(listOsmWaysInBounds(district), [])
+}
+
 export async function testOsm() {
   const road = way('1', [60,56.00008],[60.001,56.00012],[60.002,56.00008])
   const area = { minLat: 56, minLng: 60, maxLat: 56.30, maxLng: 60.01 }

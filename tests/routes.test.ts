@@ -1,16 +1,16 @@
-import { testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
+import { testDistrictDisconnect, testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testNeighbourYearSearch, testWholeArchiveSearch, testWholeArchiveSearchDuration } from './archiveSearch'
 import { testCompareRouteEditing } from './compareEditing'
-import { testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
+import { testAreaDisconnectAndResume, testDisconnectedMap, testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
 import { testVariantExport } from './variantExport'
-import { testRouteApprovalAndSurface } from './routeApprovalAndSurface'
+import { testRouteApprovalAndSurface, testSurfaceTravelTime } from './routeApprovalAndSurface'
 import { testReversedPartAfterCut, testCutAndReconnect, testRejoinBranch, testExtendFinish, testDeleteFormerFinish, testDirectEdits, testBranchFromLineAndApprovedMove, testForkAndCopy, testSplitSharedReversed } from './routeTopology'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, net } from 'electron'
 import { createEmptyRoute, drawRouteLine } from '../src/main/routeDrawing'
 import { openRouteEditor, recordRouteEdit, replayRouteEdit } from '../src/main/routeHistory'
 import { editRouteSegment } from '../src/main/segmentEditing'
@@ -230,6 +230,8 @@ function testDeleteSharedSegment(): void {
 }
 
 async function run(): Promise<void> {
+  // Состояние сети тестового процесса не зависит от подключения машины.
+  net.isOnline = () => true
   const midpoint = polylineMidpoint([[0, 0], [0.001, 0], [0.01, 0], [0.01, 0.006]])
   assert.ok(midpoint && Math.abs(midpoint[0] - 0.008) < 1e-8 && midpoint[1] === 0)
   assert.deepEqual(polylineMidpoint([[0, 0], [0.01, 0]]), [0.005, 0])
@@ -241,12 +243,15 @@ async function run(): Promise<void> {
   await withTestDatabase(testSnapEndpoints)
   await withTestDatabase(testSnapSharedAnchors)
   await withTestDatabase(testSnapTrailBoundary)
+  await withTestDatabase(testDistrictDisconnect)
   await withTestDatabase(testOsm)
   console.log('OK: загрузка OSM по частям, возобновление, офлайн-поиск, выбор, частичная привязка и отмена')
   await withTestDatabase(testTileGrid)
   await withTestDatabase(testTrailCache)
   await withTestDatabase(testInDistrictMigration)
   console.log('OK: кэш троп — состав, очистка вне района и всех данных OSM без потери дорог района')
+  await withTestDatabase(testAreaDisconnectAndResume)
+  await withTestDatabase(testDisconnectedMap)
   await withTestDatabase(testAreaPrefetchTrails)
   await withTestDatabase(testAreaPrefetchTiles)
   console.log('OK: заблаговременная загрузка области — тропы по частям, привязка без сети, тайлы, лимиты и остановка')
@@ -261,6 +266,7 @@ async function run(): Promise<void> {
   console.log('OK: в сравнении правится текущий маршрут по архивному ориентиру; утверждённый вариант — с согласия')
   await withTestDatabase(testVariantExport)
   console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
+  await withTestDatabase(testSurfaceTravelTime)
   await withTestDatabase(testRouteApprovalAndSurface)
   console.log('OK: смена утверждённого варианта и ручное покрытие общего участка в обратном направлении')
   await withTestDatabase(testBranchFromLineAndApprovedMove)

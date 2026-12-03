@@ -10,6 +10,7 @@
 // Загрузка одна на приложение; интерфейс опрашивает состояние, как и загрузку
 // района (osm/download.ts).
 
+import { OfflineDownloadError } from './connection'
 import { TILE_LAYERS, type TileLayer } from '@shared/model'
 import {
   PREFETCH_MAX_SPAN_DEG,
@@ -238,7 +239,7 @@ export function startAreaPrefetch(input: unknown, deps: AreaPrefetchDeps = {}): 
     .catch(reason => { if (!controller.signal.aborted) current.error = describe(reason) })
     .finally(() => {
       current.running = false
-      current.phase = controller.signal.aborted ? 'stopped' : 'done'
+      current.phase = controller.signal.aborted || current.error !== null ? 'stopped' : 'done'
       current.trails.retrying = false
       current.tiles.layer = null
       current.finishedAt = now()
@@ -254,6 +255,7 @@ async function run(request: AreaPrefetchRequest, cells: TrailCell[], signal: Abo
       await loadTrails(cells, signal, deps, state)
     } catch (reason) {
       if (signal.aborted) return
+      if (reason instanceof OfflineDownloadError) throw reason
       // Без троп подложки всё равно пригодятся: продолжаем и сообщаем об ошибке.
       state.trails.error = describe(reason)
     }
@@ -343,9 +345,10 @@ async function loadTiles(request: AreaPrefetchRequest, signal: AbortSignal, deps
     let failures = 0
     let lastFailure = ''
     let unavailable = false
+    let disconnected = false
 
     async function worker(): Promise<void> {
-      while (!signal.aborted && !unavailable) {
+      while (!signal.aborted && !unavailable && !disconnected) {
         const next = queue.next()
         if (next.done) return
         let outcome: TilePrefetchOutcome
@@ -353,6 +356,10 @@ async function loadTiles(request: AreaPrefetchRequest, signal: AbortSignal, deps
           outcome = await load(next.value)
         } catch (reason) {
           outcome = { kind: 'failed', message: describe(reason) }
+        }
+        if (outcome.kind === 'offline') {
+          disconnected = true
+          return
         }
         processed++
         state.tiles.completed++
@@ -378,6 +385,7 @@ async function loadTiles(request: AreaPrefetchRequest, signal: AbortSignal, deps
     }
 
     await Promise.all(Array.from({ length: TILE_WORKERS }, () => worker()))
+    if (disconnected) throw new OfflineDownloadError()
     // Непройденные тайлы остановленного слоя не входят в общий счёт.
     if (unavailable) state.tiles.total -= layerTotal - processed
   }

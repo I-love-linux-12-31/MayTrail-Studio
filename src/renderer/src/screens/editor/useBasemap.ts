@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { TileLayer } from '@shared/model'
 import { useToasts } from '../../components/Toasts'
 import { useViewPreferences } from '../../lib/theme'
@@ -15,18 +15,27 @@ export function useBasemap() {
   const toasts = useToasts()
   const view = useViewPreferences()
   const [layer, setLayerState] = useState<TileLayer>('osm')
+  const [layerRevision, setLayerRevision] = useState(0)
   const [unavailable, setUnavailable] = useState<ReadonlySet<TileLayer>>(new Set())
   const autoFallback = settings?.autoFallbackOsm ?? true
 
   const setLayer = useCallback((next: TileLayer) => {
     // Выбор слоя вручную — новая попытка, даже если он недавно падал.
     setUnavailable(current => {
+      if (!current.has(next)) return current
       const copy = new Set(current)
       copy.delete(next)
       return copy
     })
     setLayerState(next)
+    setLayerRevision(value => value + 1)
   }, [])
+
+  useEffect(() => {
+    const reconnect = () => setLayer(layer)
+    window.addEventListener('online', reconnect)
+    return () => window.removeEventListener('online', reconnect)
+  }, [layer, setLayer])
 
   const onUnavailable = useCallback(
     (failed: TileLayer) => {
@@ -37,7 +46,7 @@ export function useBasemap() {
       toasts.show({
         kind: 'error',
         text: `${BASEMAP_TITLE[failed]} недоступен${autoFallback ? ' — переключено на OpenStreetMap' : ''}`,
-        action: autoFallback ? { label: 'Повторить', onClick: () => setLayer(failed) } : undefined
+        action: { label: 'Повторить', onClick: () => setLayer(failed) }
       })
     },
     [autoFallback, toasts, setLayer]
@@ -45,6 +54,7 @@ export function useBasemap() {
 
   return {
     layer,
+    layerRevision,
     setLayer,
     unavailable,
     onUnavailable,
