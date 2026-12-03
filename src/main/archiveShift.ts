@@ -6,12 +6,26 @@ import type { ArchiveShift } from '@shared/archiveShift'
 import { openDatabase } from './database'
 import { polylineLengthM, updateSegment, updateSurface } from './repository'
 import { getRouteDetails } from './routeOverview'
+import { resizeSurfaceIntervals } from './surfaceEditing'
+import { confirmVariantEdit } from './variantEdit'
 
-export function readArchiveTrack(routeId: number): ArchiveTrackSnapshot {
+function readSnapshot(routeId: number): ArchiveTrackSnapshot {
   const details = getRouteDetails(routeId)
-  if (!details.route.isArchive) throw new Error('Для сдвига выберите архивный трек')
   const version = createHash('sha256').update(JSON.stringify(details)).digest('hex')
   return { details, version }
+}
+
+export function readArchiveTrack(routeId: number): ArchiveTrackSnapshot {
+  const snapshot = readSnapshot(routeId)
+  if (!snapshot.details.route.isArchive) throw new Error('Для сдвига выберите архивный трек')
+  return snapshot
+}
+
+/** Рабочий маршрут, который правится в сравнении вместо архивного трека. */
+export function readWorkingRoute(routeId: number): ArchiveTrackSnapshot {
+  const snapshot = readSnapshot(routeId)
+  if (snapshot.details.route.isArchive) throw new Error('Выберите маршрут в работе')
+  return snapshot
 }
 
 function readShifts(value: unknown): ArchiveShift[] {
@@ -48,11 +62,28 @@ export function saveArchiveEdits(routeId: number, version: unknown, edits: unkno
   })()
 }
 
-function writeArchiveEdits(current: ArchiveTrackSnapshot, edits: ArchiveEdits): ArchiveTrackSnapshot {
+/**
+ * Правки рабочего маршрута из сравнения: архивный трек там служит ориентиром.
+ * Утверждённый вариант переходит в черновик только с согласия (confirmedVariantId),
+ * как и в редакторе.
+ */
+export function saveRouteEdits(routeId: number, version: unknown, edits: unknown, confirmedVariantId: unknown): ArchiveTrackSnapshot {
+  return openDatabase().transaction(() => {
+    const current = readWorkingRoute(routeId)
+    if (current.version !== version) throw new Error('Маршрут изменился. Откройте сравнение заново.')
+    return writeArchiveEdits(current, edits as ArchiveEdits, confirmedVariantId)
+  })()
+}
+
+function writeArchiveEdits(current: ArchiveTrackSnapshot, edits: ArchiveEdits, confirmedVariantId?: unknown): ArchiveTrackSnapshot {
   if (!edits || !Array.isArray(edits.nodes) || !Array.isArray(edits.segments)) throw new Error('Некорректные изменения трека')
   if (!edits.nodes.length && !edits.segments.length) return current
   const db = openDatabase()
-  const { route, nodes, segments } = current.details
+  const { route, nodes, segments, variants } = current.details
+  if (!route.isArchive) {
+    const ids = new Set(edits.segments.map(s => s?.id))
+    confirmVariantEdit(variants.filter(v => v.segmentIds.some(id => ids.has(id))), confirmedVariantId)
+  }
   const routeId = route.id
   const nodePositions = new Map(nodes.map(n => [n.id, [n.lng, n.lat] as Position]))
   const moved = new Set<number>()
@@ -81,6 +112,23 @@ function writeArchiveEdits(current: ArchiveTrackSnapshot, edits: ArchiveEdits): 
     if (state === 'snapped' && osmWayId && (route.doNotSnap || segment.doNotSnap) &&
         (segment.state !== state || segment.osmWayId !== osmWayId)) throw new Error('Привязка к OSM отключена')
     const lengthM = polylineLengthM(points)
+    if (!route.isArchive) {
+      // В сравнении рабочий участок меняет только линию: привязку к тропе со
+      // своим покрытием даёт редактор, а «не сопоставлен» бывает лишь у архива.
+      const moved = JSON.stringify(points) !== JSON.stringify(segment.geometry.coordinates)
+      const claimsSnap = state === 'snapped' && (segment.state !== 'snapped' || moved || osmWayId !== segment.osmWayId)
+      const marksUnmatched = state === 'not_matched' && segment.state !== 'not_matched'
+      if (claimsSnap || marksUnmatched || (osmWayId !== null && osmWayId !== segment.osmWayId)) {
+        throw new Error('Привязка к тропам рабочего маршрута меняется в редакторе')
+      }
+      if (!lengthM) throw new Error('Длина участка должна быть больше нуля')
+      updateSegment(segment.id, { geometry, lengthM, state, osmWayId,
+        osmWayParts: state === 'snap_outdated' && osmWayId === segment.osmWayId ? segment.osmWayParts : undefined })
+      const discardOsm = osmWayId === null || (segment.doNotSnap && state === 'snap_outdated')
+      resizeSurfaceIntervals(segment.surfaces, segment.lengthM, lengthM, discardOsm ? 'discard' : 'keep')
+      patches.delete(segment.id)
+      continue
+    }
     updateSegment(segment.id, { geometry, lengthM, state, osmWayId,
       osmWayParts: state === 'snap_outdated' && osmWayId === segment.osmWayId ? segment.osmWayParts : undefined })
     if (segment.lengthM > 0 && lengthM !== segment.lengthM) {
@@ -93,5 +141,5 @@ function writeArchiveEdits(current: ArchiveTrackSnapshot, edits: ArchiveEdits): 
   }
   if (patches.size) throw new Error('Участок отсутствует в треке')
   db.prepare("UPDATE route SET updated_at = datetime('now') WHERE id = ?").run(routeId)
-  return readArchiveTrack(routeId)
+  return readSnapshot(routeId)
 }

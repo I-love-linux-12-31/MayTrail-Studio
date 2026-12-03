@@ -31,6 +31,7 @@ export function useMap(): MapContextValue {
 
 interface MapViewProps {
   layer: TileLayer
+  layerRevision: number
   /** Слой стабильно не отвечает по сети (5.3 ТЗ) — решение о переключении за родителем. */
   onLayerUnavailable?: (layer: TileLayer) => void
   /** Яркость подложки 0…1 (макет E9). */
@@ -47,7 +48,7 @@ interface MapViewState {
   zoom: number
 }
 
-export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = false, onMapClick, children }: MapViewProps) {
+export function MapView({ layer, layerRevision, onLayerUnavailable, brightness = 1, dimTiles = false, onMapClick, children }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<MapViewState | null>(null)
   // Актуальная карта в обход React-state: в одном коммите effects видят старый
@@ -105,7 +106,9 @@ export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = 
       maxNativeZoom: activeDef.maxZoom,
       maxZoom: MAP_MAX_ZOOM,
       attribution: activeDef.attribution,
-      onUnavailable: () => callbacksRef.current.onLayerUnavailable?.(activeDef.id)
+      onUnavailable: () => {
+        if (tileLayerRef.current === tileLayer && navigator.onLine) callbacksRef.current.onLayerUnavailable?.(activeDef.id)
+      }
     })
     tileLayer.addTo(map)
     tileLayerRef.current = tileLayer
@@ -114,11 +117,11 @@ export function MapView({ layer, onLayerUnavailable, brightness = 1, dimTiles = 
       tileLayer.remove()
       tileLayerRef.current = null
     }
-  }, [map, activeDef])
+  }, [map, activeDef, layerRevision])
 
   useEffect(() => {
     tileLayerRef.current?.setOpacity(brightness)
-  }, [brightness, map, activeDef])
+  }, [brightness, map, activeDef, layerRevision])
 
   return (
     <MapContext.Provider value={{ map, isCurrent }}>

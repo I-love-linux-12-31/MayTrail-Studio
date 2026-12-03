@@ -11,18 +11,26 @@ import { bindSegmentWays } from './segmentBindings'
 import { resizeSurfaceIntervals } from '../surfaceEditing'
 import { splitSegment } from '../routeTopology'
 
-interface Sample {
+export interface Sample {
   point: Position
   meters: number
   edge: number
 }
-interface Projection {
+export interface Projection {
   point: Position
   at: number
   distance: number
 }
 
-const METERS_PER_DEGREE = 111195
+/** Как отсчёты участка проецируются на линию-эталон. */
+export interface LineSearch {
+  /** Ближайшая точка линии. Дальше допуска расстояние может быть бесконечным. */
+  finder(line: Position[]): (point: Position) => Projection
+  /** Проекции отсчётов и номера тех, перед которыми совпадение обязано прерваться. */
+  project(source: Sample[], line: Position[]): { projections: (Projection | null)[]; breaks?: ReadonlySet<number> }
+}
+
+export const METERS_PER_DEGREE = 111195
 
 function between(a: Position, b: Position, t: number): Position {
   if (t === 0) return a
@@ -45,7 +53,7 @@ function samples(points: Position[], step: number): Sample[] {
   }
   return result
 }
-function nearest(p: Position, line: Position[], scale: number): Projection {
+export function nearest(p: Position, line: Position[], scale: number): Projection {
   let best: Projection = { distance: Infinity, point: line[0], at: 0 }
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i]
@@ -57,6 +65,20 @@ function nearest(p: Position, line: Position[], scale: number): Projection {
   }
   return best
 }
+/** Перебор всех рёбер эталона: для дорог OSM и одиночных участков. */
+function fullSearch(tolerance: number, scale: number): LineSearch {
+  return {
+    finder: line => point => nearest(point, line, scale),
+    project(source, line) {
+      const box = bboxOf({ type: 'LineString', coordinates: line })
+      return { projections: source.map(({point: [x, y]}) =>
+        x < box.minLng - tolerance / scale || x > box.maxLng + tolerance / scale ||
+        y < box.minLat - tolerance / METERS_PER_DEGREE || y > box.maxLat + tolerance / METERS_PER_DEGREE
+          ? null : nearest([x, y], line, scale)) }
+    }
+  }
+}
+
 /** Расстояния вдоль кольца нужны, чтобы отличить проход через стык от смены направления. */
 function ringDistances(line: Position[]): number[] | undefined {
   const first = line[0], last = line[line.length - 1]
@@ -95,21 +117,17 @@ type LineMatch = Pick<SnapCandidate, 'deviationM' | 'points' | 'fromM' | 'toM' |
 
 interface FixedEnds { start: boolean; end: boolean }
 
-function matchLine(geometry: LineString, source: Sample[], coordinates: Position[], tolerance: number, scale: number, keepRemainder: boolean, fixed: FixedEnds) {
+function matchLine(geometry: LineString, source: Sample[], coordinates: Position[], tolerance: number, keepRemainder: boolean, fixed: FixedEnds, search: LineSearch) {
   const line = geometry.coordinates
-  const box = bboxOf(geometry)
-  const projections = source.map(({point: [x, y]}) =>
-    x < box.minLng - tolerance / scale || x > box.maxLng + tolerance / scale ||
-    y < box.minLat - tolerance / METERS_PER_DEGREE || y > box.maxLat + tolerance / METERS_PER_DEGREE
-      ? null : nearest([x, y], line, scale))
+  const { projections, breaks } = search.project(source, line)
   const ring = ringDistances(line)
   if (ring) unwrapRing(projections, ring)
-  let best: { result: LineMatch; fromAt: number; toAt: number } | null = null
+  let best: { result: LineMatch; fromAt: number; toAt: number; meanDeviationM: number } | null = null
   let first = 0
   while (first < source.length) {
     if (!projections[first] || projections[first]!.distance > tolerance) { first++; continue }
     let last = first
-    while (projections[last + 1] && projections[last + 1]!.distance <= tolerance) last++
+    while (projections[last + 1] && projections[last + 1]!.distance <= tolerance && !breaks?.has(last + 1)) last++
     const nextRun = last + 1
     // За концом тропы несколько соседних отсчётов могут попадать в одну проекцию.
     // Граница совпадения проходит у ближайшего к дороге отсчёта.
@@ -133,8 +151,9 @@ function matchLine(geometry: LineString, source: Sample[], coordinates: Position
         let deviation = 0
         for (let i = first; i <= last; i++) deviation = Math.max(deviation, projections[i]!.distance)
         // Проверяем и обратное направление: изгиб дороги может выходить из коридора.
+        const toOriginal = search.finder(original)
         for (const sample of samples(path, Math.max(3, tolerance / 2))) {
-          deviation = Math.max(deviation, nearest(sample.point, original, scale).distance)
+          deviation = Math.max(deviation, toOriginal(sample.point).distance)
           if (deviation > tolerance) break
         }
         if (deviation <= tolerance && (!best || span > best.result.toM - best.result.fromM)) {
@@ -153,8 +172,13 @@ function matchLine(geometry: LineString, source: Sample[], coordinates: Position
           const connectorLength = (startConnector ? polylineLengthM([start.point, points[0]]) : 0) +
             (endConnector ? polylineLengthM([points.at(-1)!, end.point]) : 0)
           const lengthM = polylineLengthM(points) + connectorLength + (keepRemainder ? 0 : source[source.length - 1].meters - span)
+          // Среднее по длине участка: наибольшее отклонение частичной пары всегда близко к допуску.
+          let weighted = 0
+          for (let i = first + 1; i <= last; i++) {
+            weighted += (projections[i - 1]!.distance + projections[i]!.distance) / 2 * (source[i].meters - source[i - 1].meters)
+          }
           best = {
-            fromAt: projections[first]!.at, toAt: projections[last]!.at,
+            fromAt: projections[first]!.at, toAt: projections[last]!.at, meanDeviationM: weighted / span,
             result: { points, deviationM: deviation, fromM: start.meters, toM: end.meters, partial, lengthM,
               ...(startConnector && { startConnector: true }), ...(endConnector && { endConnector: true }) }
           }
@@ -260,15 +284,17 @@ export function compareMatches(a: LineMatch, b: LineMatch): number {
   return Number(a.partial) - Number(b.partial) || a.deviationM - b.deviationM || (b.toM - b.fromM) - (a.toM - a.fromM)
 }
 
-export function lineMatcher(geometry: LineString, tolerance: number, keepRemainder = false, fixed: FixedEnds = { start: false, end: false }) {
+export function lineMatcher(geometry: LineString, tolerance: number, keepRemainder = false, fixed: FixedEnds = { start: false, end: false },
+  createSearch: (tolerance: number, scale: number) => LineSearch = fullSearch) {
   const box = bboxOf(geometry)
   const scale = Math.max(1, METERS_PER_DEGREE * Math.cos((box.minLat + box.maxLat) / 2 * Math.PI / 180))
   const bounds = { minLat: box.minLat - tolerance / METERS_PER_DEGREE, maxLat: box.maxLat + tolerance / METERS_PER_DEGREE,
     minLng: box.minLng - tolerance / scale, maxLng: box.maxLng + tolerance / scale }
+  const search = createSearch(tolerance, scale)
   let source: Sample[] | undefined
   const samplePoints = () => source ??= samples(geometry.coordinates, Math.max(3, tolerance / 2))
   function matchWithRange(target: LineString) {
-    return matchLine(target, samplePoints(), geometry.coordinates, tolerance, scale, keepRemainder, fixed)
+    return matchLine(target, samplePoints(), geometry.coordinates, tolerance, keepRemainder, fixed, search)
   }
   return { bounds, matchWithRange, samplePoints, match: (target: LineString) => matchWithRange(target)?.result ?? null }
 }
@@ -372,6 +398,5 @@ export function applySnap(original: Segment, owners: Variant[], requested: unkno
   if (candidate.startConnector) segment = splitSegment(getSegment(segment.id)!, owners, 1, points[1]).tail
   const parts = candidate.parts ?? [{ osmId: candidate.osmId, surface: candidate.surface, endIndex: candidate.points.length - 1 }]
   bindSegmentWays(segment.id, candidate.points, parts)
-  return { segmentId: segment.id, snappedM: polylineLengthM(candidate.points),
-    totalM: Math.max(0, originalM - oldLength) + length }
+  return { segmentId: segment.id, snappedM: polylineLengthM(candidate.points), totalM: candidate.lengthM }
 }

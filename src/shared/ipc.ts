@@ -1,7 +1,9 @@
 // Контракт между основным процессом, preload и интерфейсом.
 // Модуль не должен импортировать ни electron, ни node: его собирают все три части.
 
-import type { ArchiveCandidate, ArchiveEdits, ArchiveSearch } from './archiveAlignment'
+import type {
+  ArchiveCandidate, ArchiveEdits, ArchivePair, ArchiveSearch, WholeArchiveProgress, WholeArchiveSearch
+} from './archiveAlignment'
 import type { WayEdge } from './magneticLine'
 import type { ArchiveShift } from './archiveShift'
 import type { District, OsmDownloadStatus, OsmMapLines, SnapCandidate, SnapProgress } from './osm'
@@ -39,9 +41,11 @@ export const IpcChannel = {
   OfflineStatus: 'offline:status',
   AuthStatus: 'auth:status',
   AuthCreatePassword: 'auth:create-password',
+  AuthSkipPassword: 'auth:skip-password',
   AuthLogin: 'auth:login',
   AuthLock: 'auth:lock',
   AuthChangePassword: 'auth:change-password',
+  AuthDisablePassword: 'auth:disable-password',
   GpxPickFiles: 'gpx:pick-files',
   GpxInspect: 'gpx:inspect',
   GpxSaveReport: 'gpx:save-report',
@@ -63,6 +67,11 @@ export const IpcChannel = {
   ArchiveTrack: 'archive:track',
   ArchiveShift: 'archive:shift',
   ArchiveSave: 'archive:save',
+  CompareRoute: 'compare:route',
+  CompareRouteSave: 'compare:route-save',
+  ArchiveSearchAll: 'archive:search-all',
+  ArchiveSearchProgress: 'archive:search-progress',
+  ArchiveSearchCancel: 'archive:search-cancel',
   RoutesExport: 'routes:export',
   RoutesExportFolder: 'routes:export-folder',
   RoutesExportVariants: 'routes:export-variants',
@@ -171,7 +180,7 @@ export interface VariantDetails extends Variant {
 
 export type VariantAction =
   | { kind: 'approve'; previousId: number | null }
-  | { kind: 'rename'; name: string }
+  | { kind: 'rename'; name: string; confirmedVariantId?: number }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
 export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
@@ -268,14 +277,13 @@ export interface RouteExportResult {
 // --- Подложки карты (ФТ-01, ФТ-15) -------------------------------------------
 
 /**
- * Ответ на запрос тайла: байты и формат (из кэша или из сети) либо причина
- * отсутствия. miss — тайла нет ни в кэше, ни у провайдера (офлайн, за
- * пределами покрытия): показывается серая заглушка «нет в кэше» (5.3 ТЗ);
- * network — сбой слоя, сигнал для переключения на OpenStreetMap.
+ * При попадании в кэш или успешной загрузке возвращаются байты изображения.
+ * offline означает промах кэша без сети, miss — отсутствие тайла у источника.
+ * Для обоих карта показывает «нет в кэше». Только network означает сбой слоя.
  */
 export type TileResult =
   | { ok: true; data: Uint8Array; ext: string; fromCache: boolean }
-  | { ok: false; reason: 'miss' | 'network'; message?: string }
+  | { ok: false; reason: 'miss' | 'offline' | 'network'; message?: string }
 
 /** Статистика кэша одного слоя подложки (ФТ-15). */
 export interface TileLayerStats {
@@ -295,8 +303,11 @@ export interface TileCacheStats {
 
 // --- Настройки ---------------------------------------------------------------
 
-/** Настройки в том виде, в котором их видит интерфейс: без хэша и соли пароля. */
-export type AppSettings = Omit<Settings, 'passwordHash' | 'passwordSalt'>
+/**
+ * Настройки в том виде, в котором их видит интерфейс: без хэша и соли пароля.
+ * Режим входа интерфейс узнаёт из getAuthStatus.
+ */
+export type AppSettings = Omit<Settings, 'passwordHash' | 'passwordSalt' | 'passwordDisabled'>
 
 /** Поля настроек, которые интерфейс может менять через updateSettings. */
 export type AppSettingsPatch = Partial<
@@ -347,8 +358,8 @@ export interface BackupRestoreResult {
 
 /**
  * API, который preload публикует в `window.maytrail`. Всё, кроме getAppInfo и
- * методов входа (кроме changePassword), до входа по паролю отклоняется
- * основным процессом (ФТ-12).
+ * методов входа (кроме changePassword и disablePassword), до входа по паролю
+ * отклоняется основным процессом (ФТ-12). Без пароля вход не нужен.
  */
 export interface MayTrailApi {
   osmLines(bounds: District): Promise<OsmMapLines>
@@ -370,16 +381,20 @@ export interface MayTrailApi {
   areaPrefetchStatus(): Promise<AreaPrefetchStatus>
 
   getAppInfo(): Promise<AppInfo>
-  /** Задан ли пароль и выполнен ли вход (ФТ-12). */
+  /** Задан ли пароль, сделан ли выбор при первом запуске и выполнен ли вход (ФТ-12). */
   getAuthStatus(): Promise<AuthStatus>
-  /** Первый запуск: создаёт пароль и открывает доступ. */
+  /** Задаёт пароль (первый запуск или работа без пароля) и открывает доступ. */
   createPassword(password: string): Promise<AuthResult>
+  /** Первый запуск: продолжить без пароля — приложение открывается сразу. */
+  skipPassword(): Promise<AuthResult>
   /** Вход по паролю. */
   login(password: string): Promise<AuthResult>
   /** Блокировка: до следующего входа данные недоступны. */
   lock(): Promise<void>
   /** Смена пароля (настройки): нужен верный текущий пароль. */
   changePassword(currentPassword: string, newPassword: string): Promise<AuthResult>
+  /** Отключение пароля (настройки): нужен верный текущий пароль. */
+  disablePassword(currentPassword: string): Promise<AuthResult>
   /** Открывает диалог выбора GPX-файлов (можно несколько); null — выбор отменён. */
   inspectGpxPaths(paths: string[]): Promise<GpxPickedFile[]>
   saveGpxReport(text: string): Promise<boolean>
@@ -405,8 +420,16 @@ export interface MayTrailApi {
   /** Геометрия одного маршрута для показа на карте. */
   getArchiveTrack(routeId: number): Promise<ArchiveTrackSnapshot>
   findArchiveMatch(request: ArchiveSearch, token: string): Promise<ArchiveCandidate[]>
+  /** Пары участку во всех архивных треках; ход и найденное по пути приходят в progress. */
+  searchWholeArchive(request: WholeArchiveSearch, token: string,
+    progress: (status: WholeArchiveProgress) => void): Promise<ArchivePair[]>
+  cancelArchiveSearch(token: string): Promise<void>
   saveArchiveEdits(routeId: number, version: string, edits: ArchiveEdits): Promise<ArchiveTrackSnapshot>
   shiftArchiveTrack(routeId: number, version: string, offset: Position | ArchiveShift[]): Promise<ArchiveTrackSnapshot>
+  /** Рабочий маршрут, который правится в сравнении; архивный трек тогда служит ориентиром. */
+  getCompareRoute(routeId: number): Promise<ArchiveTrackSnapshot>
+  /** confirmedVariantId — согласие перевести затронутый утверждённый вариант в черновик. */
+  saveCompareRoute(routeId: number, version: string, edits: ArchiveEdits, confirmedVariantId?: number): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

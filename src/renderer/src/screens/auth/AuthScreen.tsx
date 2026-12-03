@@ -1,19 +1,19 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { validateNewPassword, type AuthError } from '@shared/auth'
 import { Icon } from '../../components/Icon'
 import { Button, Callout, Logo } from '../../components/ui'
-import { PASSWORD_HINT, authErrorText, useCapsLock } from '../../lib/auth'
+import { authErrorText, checkNewPassword, newPasswordHint, useCapsLock } from '../../lib/auth'
 import { describeError } from '../../lib/format'
 
 // Экран входа (ФТ-12, макеты A1 и A2). Пароль проверяет основной процесс:
-// до верного пароля он не отдаёт ни маршруты, ни настройки, ни тайлы.
+// до верного пароля он не отдаёт ни маршруты, ни настройки, ни тайлы. Без
+// пароля (выбрано при первом запуске или в настройках) экран не показывается.
 
 interface AuthScreenProps {
-  /** false — первый запуск, пароль нужно создать (A1); true — вход (A2). */
+  /** false — первый запуск: задать пароль или отказаться от него (A1); true — вход (A2). */
   hasPassword: boolean
   version: string | null
-  /** Вход выполнен — показать приложение. */
-  onUnlocked: () => void
+  /** Доступ открыт — показать приложение; hasPassword — задан ли теперь пароль. */
+  onUnlocked: (hasPassword: boolean) => void
   /** Состояние пароля в основном процессе не совпало с экраном — перечитать. */
   onStale: () => void
 }
@@ -26,7 +26,7 @@ export function AuthScreen({ hasPassword, version, onUnlocked, onStale }: AuthSc
         {hasPassword ? (
           <LoginForm onUnlocked={onUnlocked} onStale={onStale} />
         ) : (
-          <CreatePasswordForm onUnlocked={onUnlocked} onStale={onStale} />
+          <SetupForm onUnlocked={onUnlocked} onStale={onStale} />
         )}
         <div className="auth-card__footer">MayTrail {version ?? ''}</div>
       </div>
@@ -35,7 +35,7 @@ export function AuthScreen({ hasPassword, version, onUnlocked, onStale }: AuthSc
 }
 
 interface FormProps {
-  onUnlocked: () => void
+  onUnlocked: (hasPassword: boolean) => void
   onStale: () => void
 }
 
@@ -61,7 +61,7 @@ function LoginForm({ onUnlocked, onStale }: FormProps) {
     try {
       const result = await window.maytrail.login(password)
       if (result.ok) {
-        onUnlocked()
+        onUnlocked(true)
         return
       }
       if (result.error === 'no_password') {
@@ -133,42 +133,40 @@ function LoginForm({ onUnlocked, onStale }: FormProps) {
   )
 }
 
-/** A1 · Первый запуск: создание пароля с повтором и предупреждением. */
-function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
+/**
+ * A1 · Первый запуск: пароль необязателен. Задать его (с повтором и
+ * предупреждением) или продолжить без пароля; позже это меняется в настройках.
+ */
+function SetupForm({ onUnlocked, onStale }: FormProps) {
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'save' | 'skip' | null>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const repeatRef = useRef<HTMLInputElement>(null)
   const capsLock = useCapsLock()
 
-  const lengthError: AuthError | null = validateNewPassword(password)
-  const mismatch = repeat !== password
-  // Несовпадение показываем после попытки сохранить или когда повтор набран
-  // не короче пароля — не мешаем, пока пользователь ещё печатает.
-  const showMismatch = mismatch && (submitted || (repeat.length > 0 && repeat.length >= password.length))
-  const showLengthError = submitted && lengthError !== null
+  const check = checkNewPassword(password, repeat, submitted)
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
-    if (busy) return
+    if (busy !== null) return
     setSubmitted(true)
     setServerError(null)
-    if (lengthError !== null) {
+    if (check.lengthError !== null) {
       passwordRef.current?.focus()
       return
     }
-    if (mismatch) {
+    if (check.mismatch) {
       repeatRef.current?.focus()
       return
     }
-    setBusy(true)
+    setBusy('save')
     try {
       const result = await window.maytrail.createPassword(password)
       if (result.ok) {
-        onUnlocked()
+        onUnlocked(true)
         return
       }
       if (result.error === 'password_exists') {
@@ -179,12 +177,33 @@ function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
     } catch (reason) {
       setServerError(describeError(reason))
     }
-    setBusy(false)
+    setBusy(null)
+  }
+
+  async function skip(): Promise<void> {
+    if (busy !== null) return
+    setServerError(null)
+    setBusy('skip')
+    try {
+      const result = await window.maytrail.skipPassword()
+      if (result.ok) {
+        onUnlocked(false)
+        return
+      }
+      if (result.error === 'password_exists') {
+        onStale()
+        return
+      }
+      setServerError(authErrorText(result.error))
+    } catch (reason) {
+      setServerError(describeError(reason))
+    }
+    setBusy(null)
   }
 
   // Enter в первом поле при пустом повторе — перейти к повтору, а не ругаться.
   function onPasswordKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === 'Enter' && repeat === '' && lengthError === null) {
+    if (event.key === 'Enter' && repeat === '' && check.lengthError === null) {
       event.preventDefault()
       repeatRef.current?.focus()
     }
@@ -192,7 +211,13 @@ function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
 
   return (
     <form className="auth-form" onSubmit={event => void submit(event)} noValidate>
-      <h1 className="auth-form__title">Создайте пароль</h1>
+      <div>
+        <h1 className="auth-form__title">Пароль для входа</h1>
+        <p className="auth-form__subtitle">
+          Необязательно: с паролем маршруты открываются только после входа. Задать или отключить пароль можно
+          позже в настройках.
+        </p>
+      </div>
       <div className="field">
         <label className="field__label" htmlFor="new-password">
           Пароль
@@ -200,20 +225,20 @@ function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
         <input
           ref={passwordRef}
           id="new-password"
-          className={`input${showLengthError ? ' input--error' : ''}`}
+          className={`input${check.showLengthError ? ' input--error' : ''}`}
           type="password"
           value={password}
           autoFocus
           autoComplete="new-password"
           spellCheck={false}
-          readOnly={busy}
-          aria-invalid={showLengthError}
+          readOnly={busy !== null}
+          aria-invalid={check.showLengthError}
           aria-describedby="new-password-hint"
           onKeyDown={onPasswordKeyDown}
           onChange={event => setPassword(event.target.value)}
         />
-        <div id="new-password-hint" className={showLengthError ? 'field__error' : 'field__hint'}>
-          {lengthError === 'too_long' ? authErrorText('too_long') : PASSWORD_HINT}
+        <div id="new-password-hint" className={check.showLengthError ? 'field__error' : 'field__hint'}>
+          {newPasswordHint(check)}
         </div>
       </div>
       <div className="field">
@@ -223,17 +248,17 @@ function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
         <input
           ref={repeatRef}
           id="repeat-password"
-          className={`input${showMismatch ? ' input--error' : ''}`}
+          className={`input${check.showMismatch ? ' input--error' : ''}`}
           type="password"
           value={repeat}
           autoComplete="new-password"
           spellCheck={false}
-          readOnly={busy}
-          aria-invalid={showMismatch}
-          aria-describedby={showMismatch ? 'repeat-password-error' : undefined}
+          readOnly={busy !== null}
+          aria-invalid={check.showMismatch}
+          aria-describedby={check.showMismatch ? 'repeat-password-error' : undefined}
           onChange={event => setRepeat(event.target.value)}
         />
-        {showMismatch && (
+        {check.showMismatch && (
           <div id="repeat-password-error" className="field__error">
             Пароли не совпадают
           </div>
@@ -249,9 +274,14 @@ function CreatePasswordForm({ onUnlocked, onStale }: FormProps) {
           {serverError}
         </div>
       )}
-      <Button type="submit" variant="primary" block disabled={busy}>
-        {busy ? 'Сохранение…' : 'Сохранить и продолжить'}
-      </Button>
+      <div className="auth-form__actions">
+        <Button type="submit" variant="primary" block disabled={busy !== null}>
+          {busy === 'save' ? 'Сохранение…' : 'Сохранить и продолжить'}
+        </Button>
+        <Button type="button" block disabled={busy !== null} onClick={() => void skip()}>
+          {busy === 'skip' ? 'Открываем…' : 'Продолжить без пароля'}
+        </Button>
+      </div>
     </form>
   )
 }

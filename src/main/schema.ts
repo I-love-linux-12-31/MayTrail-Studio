@@ -200,7 +200,14 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE settings ADD COLUMN last_backup_at TEXT;
   ALTER TABLE settings ADD COLUMN last_backup_path TEXT;
   ALTER TABLE settings ADD COLUMN last_backup_bytes INTEGER;
-  `
+  `,
+  // --- Необязательный пароль (ФТ-12) -------------------------------------------
+  // password_disabled = 1 — пользователь выбрал работу без пароля (при первом
+  // запуске или в настройках): приложение открывается сразу. Пока пароля нет и
+  // выбор не сделан (password_hash IS NULL, password_disabled = 0), запуск
+  // начинается с экрана A1. Заданный пароль важнее флага. Флаг относится к
+  // компьютеру, как и сам пароль: копия его не переносит.
+  `ALTER TABLE settings ADD COLUMN password_disabled INTEGER NOT NULL DEFAULT 0;`
 ]
 
 /** Версия схемы, до которой runMigrations поднимает базу. */

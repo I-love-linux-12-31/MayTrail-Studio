@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { SURFACES, type Surface } from '@shared/model'
 import { ActionDialog } from '../../components/ActionDialog'
-import { SURFACE_TITLE, type SegmentStats } from '../../lib/routeStats'
+import { SURFACE_TITLE, type SegmentStats } from '@shared/routeStats'
 
 interface Props {
   segment: SegmentStats

@@ -13,16 +13,8 @@ import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Modal, Toggle } from '../../components/ui'
 import { describeError, formatDuration, formatKm } from '../../lib/format'
-import {
-  LINE_COLORS,
-  SURFACE_TITLE,
-  computeVariantStats,
-  defaultLineColor,
-  lineColorCss,
-  speedsOf,
-  type SegmentStats,
-  type LineColorId
-} from '../../lib/routeStats'
+import { SURFACE_TITLE, computeVariantStats, speedsOf, type SegmentStats } from '@shared/routeStats'
+import { LINE_COLORS, defaultLineColor, lineColorCss, type LineColorId } from '../../lib/mapColors'
 import { useOnline } from '../../lib/useOnline'
 import { useRouteExport } from '../routes/useRouteExport'
 import { AreaPrefetchForm } from '../settings/AreaPrefetchForm'
@@ -612,7 +604,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
       },
       { label: 'Переименовать', icon: 'pencil', disabled: !details, onSelect: () => setDialog({ kind: 'renameRoute' }) },
       { kind: 'separator' },
-      { label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock },
+      ...(workspace.hasPassword ? [{ label: 'Заблокировать', icon: 'lock', shortcut: 'Ctrl+L', onSelect: workspace.lock } as const] : []),
       { label: 'Закрыть маршрут', icon: 'chevronLeft', onSelect: () => workspace.navigate({ name: 'routes' }) }
     ]
   }
@@ -684,6 +676,8 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     : variantLayers, [comparisonIds, variantLayers])
   const highlightComparison = rightPanel?.kind === 'stats' && rightPanel.tab === 'compare' &&
     rightPanel.differences === true && compared.length >= 2
+  const renamingApproved = dialog?.kind === 'variant' && dialog.action === 'rename' &&
+    details?.variants.some(v => v.id === dialog.id && v.status === 'approved')
   const approveTarget = dialog?.kind === 'approve' ? variantLayers.find(layer => layer.stats.variant.id === dialog.variantId) : undefined
 
   if (loadError !== null) {
@@ -701,6 +695,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
     <div className="editor-screen">
       <MapView
         layer={basemap.layer}
+        layerRevision={basemap.layerRevision}
         onLayerUnavailable={basemap.onUnavailable}
         brightness={brightness}
         dimTiles={basemap.dimTiles}
@@ -1075,8 +1070,13 @@ export function EditorScreen({ routeId }: { routeId: number }) {
         focusSubmit={dialog.action === 'delete'}
         submitLabel={dialog.action === 'delete' ? 'Удалить' : dialog.action === 'archive' ? 'Перевести' : 'Сохранить'}
         initialName={dialog.action === 'rename' ? dialog.title : undefined} onClose={() => setDialog(null)}
-        onSubmit={async name => acceptChanges(await window.maytrail.manageVariant(routeId, dialog.id,
-          dialog.action === 'rename' ? { kind: 'rename', name } : { kind: dialog.action }))}>
+        onSubmit={async name => {
+          if (dialog.action === 'rename' && name === dialog.title) return
+          acceptChanges(await window.maytrail.manageVariant(routeId, dialog.id, dialog.action === 'rename'
+            ? { kind: 'rename', name, confirmedVariantId: renamingApproved ? dialog.id : undefined }
+            : { kind: dialog.action }))
+        }}>
+        {renamingApproved && <p>При изменении названия утверждённый вариант «{dialog.title}» перейдёт в черновик.</p>}
         {dialog.action !== 'rename' && <p>{dialog.title}</p>}
       </ActionDialog>}
       {dialog?.kind === 'export' && details !== null && (

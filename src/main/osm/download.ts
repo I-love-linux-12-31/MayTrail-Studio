@@ -1,4 +1,5 @@
 import { net } from 'electron'
+import { requireDownloadConnection } from '../offline/connection'
 import { isPosition, type Position, type Surface } from '@shared/model'
 import type { District, OsmDownloadStatus } from '@shared/osm'
 import { openDatabase } from '../database'
@@ -149,6 +150,7 @@ export function createOverpassFetcher(read = requestBody, mode: 'district' | 'ed
     let allGatewaysFailed = true
     for (let offset = 0; offset < endpoints.length; offset++) {
       if (signal.aborted) throw new Error('Загрузка остановлена')
+      requireDownloadConnection()
       const index = (preferred + offset) % endpoints.length
       const endpoint = endpoints[index]
       try {
@@ -158,6 +160,7 @@ export function createOverpassFetcher(read = requestBody, mode: 'district' | 'ed
         return ways
       } catch (reason) {
         if (signal.aborted || reason instanceof QueryError) throw reason
+        requireDownloadConnection()
         const message = reason instanceof Error ? reason.message : String(reason)
         if (!(reason instanceof GatewayError)) allGatewaysFailed = false
         failures.push(new URL(endpoint).hostname + ' — ' + message)

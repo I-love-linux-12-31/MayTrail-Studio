@@ -211,8 +211,8 @@ export function testApprovedVariantMoveNeedsConfirmation() {
   assert.deepEqual(undo2.segments[0].geometry.coordinates, [a, c])
 }
 
-/** Наблюдение: у двухточечного участка после удаления общего узла ручное покрытие не сохраняется. */
-export function observeTwoPointSurfaceLoss() {
+/** Прямая дорога сохраняет границу ручных покрытий и после удаления узла на ней. */
+export function testJoinedStraightSurface() {
   const routeId = createEmptyRoute({ name: 'Двухточечный хвост', year: 2027, doNotSnap: false })
   const route = drawRouteLine({ routeId, existingVariantCount: 0, points: [a, b, c] })
   const variant = route.variants[0]
@@ -222,10 +222,29 @@ export function observeTwoPointSurfaceLoss() {
   const [head, tail] = split.segments
   for (const s of [head, tail]) editRouteSegment(routeId, { kind: 'surface', segmentId: s.id, variantId: variant.id,
     expected: s.geometry.coordinates, expectedSurfaceIds: [], surface: s === head ? 'asphalt' : 'trail' })
-  const deleted = recordRouteEdit(routeId, () => deleteEditorNode(routeId, { nodeId: head.endNodeId, from: b, variantId: variant.id }))
-  const [joined] = deleted.segments
-  console.log('     объединённый участок', joined.lengthM?.toFixed(1), 'м, ручное покрытие:',
-    JSON.stringify(joined.surfaces.map(s => [s.surface, +s.fromM.toFixed(1), +s.toM.toFixed(1)])))
+  const remove = (point: Position) => recordRouteEdit(routeId, () =>
+    deleteEditorNode(routeId, { nodeId: head.endNodeId, from: point, variantId: variant.id }))
+  for (const reverse of [false, true]) {
+    if (reverse) {
+      setVariantSegments(variant.id, [tail.id, head.id], [tail.id, head.id])
+      openRouteEditor(routeId)
+    }
+    const deleted = remove(b)
+    const [joined] = deleted.segments
+    assert.deepEqual(joined.geometry.coordinates, reverse ? [c, a] : [a, c])
+    assert.deepEqual(joined.surfaces.map(f => f.surface), reverse ? ['trail', 'asphalt'] : ['asphalt', 'trail'])
+    const [first, second] = joined.surfaces
+    assert.equal(first.fromM, 0)
+    assert.ok(Math.abs(first.toM - (reverse ? tail.lengthM : head.lengthM)) < 0.001)
+    assert.equal(first.toM, second.fromM)
+    assert.ok(Math.abs(second.toM - joined.lengthM) < 0.001)
+    const restored = replayRouteEdit(routeId, 'undo', deleted.history.undo)
+    assert.deepEqual(restored.segments.map(s => s.surfaces[0].surface), ['asphalt', 'trail'])
+  }
+
+  // При удалении вершины поворота короткая новая линия срезает обе прежние дороги.
+  recordRouteEdit(routeId, () => moveEditorNode(routeId, { nodeId: head.endNodeId, from: b, to: x }))
+  assert.deepEqual(remove(x).segments[0].surfaces, [])
 }
 
 function trail(id: string, ...points: Position[]) {

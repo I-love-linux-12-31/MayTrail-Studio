@@ -3,6 +3,7 @@ import type { District, OsmDownloadStatus } from '@shared/osm'
 import { Button } from '../../components/ui'
 import { TrailCacheRows } from './TrailCacheRows'
 import { describeError } from '../../lib/format'
+import { useOnline } from '../../lib/useOnline'
 
 const fields = { minLat: 'Южная широта', minLng: 'Западная долгота', maxLat: 'Северная широта', maxLng: 'Восточная долгота' } as const
 const keys = Object.keys(fields) as (keyof District)[]
@@ -11,6 +12,7 @@ function boundsText(d: District) {
 }
 
 export function OsmDownloadPanel() {
+  const online = useOnline()
   const [status, setStatus] = useState<OsmDownloadStatus | null>(null)
   const [form, setForm] = useState<string[] | null>(null)
   const [error, setError] = useState('')
@@ -32,7 +34,7 @@ export function OsmDownloadPanel() {
   }, [status?.running])
 
   async function download() {
-    if (!status || busy) return
+    if (!status || busy || (!online && !status.running)) return
     setBusy(true)
     setError('')
     try {
@@ -62,8 +64,9 @@ export function OsmDownloadPanel() {
         {(status.running || status.completed > 0) && <div role="status">
           {status.requestingDistrict ? 'Запрашиваем весь район…' : `Загружено частей района: ${status.completed} из ${status.total}`}
         </div>}
+        {!online && <div role="status">Нет интернета. Обновление OpenStreetMap доступно после подключения.</div>}
         {status.retrying && <div role="status">Серверы временно недоступны. Ожидаем повторного запроса.</div>}
-      </div><Button disabled={busy} onClick={() => void download()}>{status.running ? 'Остановить' : status.completed && !form ? 'Продолжить загрузку' : 'Обновить сейчас'}</Button></div>
+      </div><Button disabled={busy || (!online && !status.running)} onClick={() => void download()}>{status.running ? 'Остановить' : status.completed && !form ? 'Продолжить загрузку' : 'Обновить сейчас'}</Button></div>
       <TrailCacheRows downloading={status.running} />
     </div>}
     {(error || status?.error) && <p role="alert" className="text-danger">{error || status?.error}</p>}

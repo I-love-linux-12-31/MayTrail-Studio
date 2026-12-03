@@ -178,4 +178,7 @@ export interface Settings {
   lastBackupBytes: number | null
   passwordHash: string | null
   passwordSalt: string | null
+  // Работа без пароля выбрана пользователем (ФТ-12). Действует, только пока
+  // пароль не задан; false при пустом пароле — выбор ещё не сделан.
+  passwordDisabled: boolean
 }

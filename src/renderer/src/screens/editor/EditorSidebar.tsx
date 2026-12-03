@@ -6,7 +6,7 @@ import { fitToLines, type VariantLayer } from '../../components/MapLayers'
 import { Button, EmptyState, IconButton, LineSwatch, StatusPill } from '../../components/ui'
 import { useMap } from '../../components/MapView'
 import { formatDuration, formatKm, formatUpdatedAt } from '../../lib/format'
-import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '../../lib/routeStats'
+import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '@shared/routeStats'
 
 // Левая панель редактора (макеты E1–E11): маршрут, варианты, участки активного
 // варианта, итог по длине и времени.

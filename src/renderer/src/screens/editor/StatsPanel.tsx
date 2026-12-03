@@ -4,7 +4,7 @@ import type { VariantLayer } from '../../components/MapLayers'
 import { useToasts } from '../../components/Toasts'
 import { Button, IconButton, LineSwatch } from '../../components/ui'
 import { formatDuration, formatKm, formatSpeed } from '../../lib/format'
-import { SURFACE_SHORT, SURFACE_TITLE, hoursFor, type Speeds, type VariantStats } from '../../lib/routeStats'
+import { SURFACE_SHORT, SURFACE_TITLE, hoursFor, type Speeds, type VariantStats } from '@shared/routeStats'
 import { SurfaceBar } from './EditorSidebar'
 
 // Панель статистики (ФТ-07, ФТ-08; макеты E10 и E11): длины, покрытие, время

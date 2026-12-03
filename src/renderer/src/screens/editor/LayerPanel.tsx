@@ -94,6 +94,7 @@ export function LayerPanel(props: LayerPanelProps) {
                 type="radio"
                 name="basemap"
                 checked={props.layer === basemap.id}
+                onClick={() => { if (failed && props.layer === basemap.id) props.onLayer(basemap.id) }}
                 onChange={() => props.onLayer(basemap.id)}
               />
               <span>

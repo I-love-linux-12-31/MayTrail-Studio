@@ -4,6 +4,7 @@
 // Потребитель (IPC) получает готовый TileResult и не знает, откуда тайл.
 // Одинаковые параллельные запросы схлопываются в один поход по сети.
 
+import { net } from 'electron'
 import type { TileResult } from '@shared/ipc'
 import { diskCacheStore, diskTileCache } from './diskCache'
 import { remoteTileProvider } from './remoteProvider'
@@ -32,6 +33,8 @@ async function loadTile(request: TileRequest): Promise<TileResult> {
   const cached = await diskTileCache.getTile(request)
   if (cached !== null) return { ok: true, data: cached.data, ext: cached.ext, fromCache: true }
 
+  if (!net.isOnline()) return { ok: false, reason: 'offline' }
+
   for (const provider of remoteProviders) {
     if (!provider.layers.includes(request.layer)) continue
 
@@ -41,6 +44,7 @@ async function loadTile(request: TileRequest): Promise<TileResult> {
     } catch (error) {
       // Сбой сети у спутника — сигнал для переключения на OSM (5.3 ТЗ);
       // нестандартные ошибки провайдера приравниваем к промаху.
+      if (!net.isOnline()) return { ok: false, reason: 'offline' }
       if (error instanceof RemoteTileError) return { ok: false, reason: 'network', message: error.message }
       return { ok: false, reason: 'miss' }
     }
@@ -59,6 +63,7 @@ export type TilePrefetchOutcome =
   | { kind: 'downloaded'; bytes: number }
   | { kind: 'cached' }
   | { kind: 'missing' }
+  | { kind: 'offline' }
   | { kind: 'failed'; message: string }
 
 /**
@@ -70,6 +75,7 @@ export async function prefetchTile(request: TileRequest): Promise<TilePrefetchOu
   if (await diskCacheStore.has(request)) return { kind: 'cached' }
   const result = await getTile(request)
   if (result.ok) return result.fromCache ? { kind: 'cached' } : { kind: 'downloaded', bytes: result.data.length }
+  if (result.reason === 'offline') return { kind: 'offline' }
   if (result.reason === 'network') return { kind: 'failed', message: result.message ?? 'сервер не отвечает' }
   return { kind: 'missing' }
 }

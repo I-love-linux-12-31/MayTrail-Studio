@@ -9,7 +9,7 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { BACKUP_APPLICATION_ID, createBackup, currentContents, inspectBackup, restoreBackup } from '../src/main/backup/backup'
 import { closeDatabase, openDatabase } from '../src/main/database'
-import { createPassword, resetSessionForTests } from '../src/main/auth/session'
+import { createPassword, getAuthStatus, resetSessionForTests, skipPassword } from '../src/main/auth/session'
 import { getSettings, updateSettings } from '../src/main/repository/settings'
 import { createNode, createRoute, createSegment, createSurface, findSegmentsInBounds } from '../src/main/repository/route'
 import { approveVariant, createVariant, setVariantSegments } from '../src/main/repository/variant'
@@ -20,7 +20,7 @@ import { runMigrations } from '../src/main/schema'
 import type { Node } from '../src/shared/model'
 
 const DATA_TABLES = ['route', 'node', 'segment', 'segment_surface', 'variant', 'variant_segment']
-const LOCAL_SETTINGS = ['password_hash', 'password_salt', 'last_backup_at', 'last_backup_path', 'last_backup_bytes']
+const LOCAL_SETTINGS = ['password_hash', 'password_salt', 'password_disabled', 'last_backup_at', 'last_backup_path', 'last_backup_bytes']
 
 let scratch = ''
 
@@ -100,6 +100,7 @@ async function testRoundTripToAnotherComputer(): Promise<void> {
   try {
     assert.equal(backup.pragma('application_id', { simple: true }), BACKUP_APPLICATION_ID)
     assert.equal(countRows('SELECT count(*) FROM settings WHERE password_hash IS NOT NULL OR password_salt IS NOT NULL', backup), 0, 'Хэш пароля в копию не попадает')
+    assert.equal(countRows('SELECT count(*) FROM settings WHERE password_disabled <> 0', backup), 0, 'Режим входа в копию не попадает')
     assert.equal(countRows('SELECT count(*) FROM tile', backup), 0, 'Кэш подложек в копию не входит')
     assert.equal(countRows('SELECT count(*) FROM osm_way', backup), 0, 'Кэш дорог OSM в копию не входит')
     assert.deepEqual(dump(backup).tables, original.tables, 'В копии все маршруты, узлы, участки, покрытие и варианты')
@@ -236,8 +237,35 @@ async function testOldSchemaBackup(): Promise<void> {
   assert.equal(countRows('SELECT count(*) FROM segment_rtree'), 1)
 }
 
+/** Пароль необязателен: режим входа (с паролем или без) остаётся от компьютера, где копию восстановили. */
+async function testPasswordModeStaysLocal(): Promise<void> {
+  // Копия с компьютера без пароля.
+  useComputer('open')
+  assert.deepEqual(await skipPassword(), { ok: true })
+  fillData()
+  const fromOpen = join(scratch, 'open.mtb')
+  createBackup(fromOpen)
+
+  // Восстановление на компьютере с паролем: пароль по-прежнему нужен.
+  const locked = useComputer('locked')
+  assert.deepEqual(await createPassword('пароль-с-паролем'), { ok: true })
+  restoreBackup(fromOpen, join(locked, 'backups'))
+  assert.equal(currentContents().routes, 1)
+  resetSessionForTests()
+  assert.deepEqual(getAuthStatus(), { hasPassword: true, setupRequired: false, unlocked: false }, 'Компьютер с паролем остаётся с паролем')
+
+  // Копия с компьютера с паролем на компьютере без пароля: вход по-прежнему не нужен.
+  const fromLocked = join(scratch, 'locked.mtb')
+  createBackup(fromLocked)
+  const open = useComputer('open-second')
+  assert.deepEqual(await skipPassword(), { ok: true })
+  restoreBackup(fromLocked, join(open, 'backups'))
+  resetSessionForTests()
+  assert.deepEqual(getAuthStatus(), { hasPassword: false, setupRequired: false, unlocked: true }, 'Компьютер без пароля остаётся без пароля')
+}
+
 async function run(): Promise<void> {
-  const tests = { testRoundTripToAnotherComputer, testRejectsForeignAndDamagedFiles, testFailedRestoreKeepsData, testOldSchemaBackup }
+  const tests = { testRoundTripToAnotherComputer, testRejectsForeignAndDamagedFiles, testFailedRestoreKeepsData, testOldSchemaBackup, testPasswordModeStaysLocal }
   for (const [name, test] of Object.entries(tests)) {
     scratch = mkdtempSync(join(tmpdir(), 'maytrail-backup-test-'))
     try {

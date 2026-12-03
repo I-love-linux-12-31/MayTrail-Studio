@@ -1,3 +1,5 @@
+import { net } from 'electron'
+import { OfflineDownloadError } from '../offline/connection'
 import type { Position } from '@shared/model'
 import type { District, SnapCandidate, SnapProgress } from '@shared/osm'
 import { getLoadedDistrict, getSettings, hasEditorCell, saveEditorCells } from '../repository'
@@ -107,6 +109,9 @@ export async function searchSegmentRoads(id: number, signal: AbortSignal,
 
 export async function loadRoadCorridor(points: Position[], tolerance: number, signal: AbortSignal,
   progress: (status: SnapProgress) => void, fetchWays = createEditorRoadFetcher(), pause = waitForRetry): Promise<void> {
+  signal.throwIfAborted()
+  // Без сети поиск продолжится по уже загруженным дорогам, в том числе в неполном районе.
+  if (!net.isOnline()) return
   const district = getLoadedDistrict()
   const districtChanged = () => JSON.stringify(district) !== JSON.stringify(getLoadedDistrict())
   const cells = segmentCells(points, tolerance, district)
@@ -123,6 +128,7 @@ export async function loadRoadCorridor(points: Position[], tolerance: number, si
         ways = await fetchWays(bounds, signal)
       } catch (reason) {
         signal.throwIfAborted()
+        if (reason instanceof OfflineDownloadError || !net.isOnline()) return
         if (districtChanged()) break
         if (attempt > 0 || !(reason instanceof OverpassUnavailable) || !reason.retryableGateway || performance.now() - started >= 4000) throw reason
         progress({ completed, total: pending.length, retrying: true })
