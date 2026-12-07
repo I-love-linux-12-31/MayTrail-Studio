@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ArchiveTrackSnapshot, RouteDetails, RouteSummary, SegmentDetails, VariantDetails, VertexEdit } from '@shared/ipc'
+import type { ArchiveTrackSnapshot, CompareSplitRequest, RouteDetails, RouteSummary, SegmentDetails, VariantDetails, VertexEdit } from '@shared/ipc'
 import type { LineString, Position, SegmentState } from '@shared/model'
 import {
   archiveEdits, editArchiveVertex, moveArchiveDraft, moveRouteDraft, replacedLine, type ArchiveCandidate, type ArchivePair
@@ -12,7 +12,7 @@ import { variantLines } from '@shared/variantPath'
 import { ActionDialog } from '../../components/ActionDialog'
 import { Icon, type IconName } from '../../components/Icon'
 import { FitOnce, MapZoomControls } from '../../components/MapControls'
-import { ArchiveSegmentPicker, TrackOverlay, TrackStateMarks } from '../../components/MapLayers'
+import { ArchiveSegmentPicker, TrackOverlay, TrackStateMarks, type LineHit } from '../../components/MapLayers'
 import { Menu, useMenu } from '../../components/Menu'
 import { BasemapSwitch } from '../editor/LayerPanel'
 import { VertexHandles } from '../editor/VertexHandles'
@@ -21,7 +21,7 @@ import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, LineSwatch } from '../../components/ui'
 import { describeError, formatKm } from '../../lib/format'
 import { computeVariantStats, speedsOf, variantGeometry } from '@shared/routeStats'
-import { MapToolbar, TOOLS, type ToolId } from '../editor/MapToolbar'
+import { MapToolbar, type ToolId } from '../editor/MapToolbar'
 import { useBasemap } from '../editor/useBasemap'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
@@ -30,13 +30,18 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 // участки трека, ручной сдвиг и поиск пар по всему архиву. Правится один из двух
 // маршрутов — архивный трек или текущий; второй не меняется и служит ориентиром.
 
-const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'split', 'snap']
+// «Разделить» (split) скрыт по решению команды: разделение записывается сразу и
+// не отменяется. Обработка щелчка и окно согласия ниже оставлены — чтобы вернуть
+// инструмент, достаточно добавить 'split' в этот список.
+const COMPARE_TOOLS: ToolId[] = ['select', 'move', 'snap']
 
 const ORIGIN: Position = [0, 0]
 
 type AlignMode = 'manual' | 'snap'
 /** Какой маршрут правится: архивный трек или текущий (вариант из редактора). */
 type EditTarget = 'archive' | 'current'
+/** Где разделить участок; версия и согласие добавляются при записи. */
+type SplitTarget = Omit<CompareSplitRequest, 'version' | 'confirmedVariantId'>
 
 /** Участки показанного варианта и его линии; без вариантов — все участки. */
 function shownLines(details: RouteDetails, variant: VariantDetails | undefined) {
@@ -88,6 +93,8 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
   const [routeSnapshot, setRouteSnapshot] = useState<ArchiveTrackSnapshot | null>(null)
   /** Буква утверждённого варианта, ждущего согласия на перевод в черновик. */
   const [confirmSave, setConfirmSave] = useState<string | null>(null)
+  /** Разделение, ждущее согласия: сохранить черновик и (или) перевести утверждённый вариант в черновик. */
+  const [splitAsk, setSplitAsk] = useState<{ split: SplitTarget; save: boolean; approvedLetter: string | null } | null>(null)
   const editing = steps[step]
   const pending = useMemo(() => editing && savedDraft ? archiveEdits(editing, savedDraft) : null, [editing, savedDraft])
   const dirty = !!pending && (pending.nodes.length > 0 || pending.segments.length > 0)
@@ -313,23 +320,37 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
     }
     setSearchOpen(true)
   }
-  async function save(confirmed = false): Promise<void> {
+  /** Снимок правящегося маршрута, если он совпадает с черновиком. */
+  function editedSnapshot(): ArchiveTrackSnapshot | null {
     const snapshot = target === 'archive' ? track : routeSnapshot
-    if (!snapshot || !editing || snapshot.details.route.id !== editedId || !pending || !dirty || saveLock.current) return
+    return snapshot && snapshot.details.route.id === editedId ? snapshot : null
+  }
+  /** Индекс утверждённого варианта рабочего маршрута, который задевают участки; −1 — не задевают. */
+  function approvedTouched(snapshot: ArchiveTrackSnapshot, segmentIds: ReadonlySet<number>): number {
     const { route, variants } = snapshot.details
-    const changed = new Set(pending.segments.map(s => s.id))
-    const approvedIndex = route.isArchive ? -1 : variants.findIndex(v => v.status === 'approved' && v.segmentIds.some(id => changed.has(id)))
+    return route.isArchive ? -1 : variants.findIndex(v => v.status === 'approved' && v.segmentIds.some(id => segmentIds.has(id)))
+  }
+  async function save(confirmed = false): Promise<void> {
+    const snapshot = editedSnapshot()
+    if (!snapshot || !editing || !pending || !dirty || saveLock.current) return
+    const approvedIndex = approvedTouched(snapshot, new Set(pending.segments.map(s => s.id)))
     // Как в редакторе: утверждённый вариант уходит в черновик только с согласия.
     if (approvedIndex >= 0 && !confirmed) {
       setConfirmSave(variantLetter(approvedIndex))
       return
     }
+    await persist(snapshot, snapshot.details.variants[approvedIndex]?.id)
+  }
+  /** Записывает черновик; возвращает новый снимок или null, если запись не удалась. */
+  async function persist(snapshot: ArchiveTrackSnapshot, confirmedVariantId?: number): Promise<ArchiveTrackSnapshot | null> {
+    if (!editing || !pending || saveLock.current) return null
+    const { route } = snapshot.details
     saveLock.current = true
     setSaving(true)
     try {
       const saved = route.isArchive
         ? await window.maytrail.saveArchiveEdits(route.id, snapshot.version, pending)
-        : await window.maytrail.saveCompareRoute(route.id, snapshot.version, pending, variants[approvedIndex]?.id)
+        : await window.maytrail.saveCompareRoute(route.id, snapshot.version, pending, confirmedVariantId)
       if (target === 'archive') {
         setTrack(saved)
         setSavedDraft(editing)
@@ -342,6 +363,53 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
         setSavedDraft({ ...editing, variants: fresh })
       }
       toasts.show({ kind: 'success', text: target === 'archive' ? 'Архивный трек сохранён' : 'Маршрут сохранён' })
+      return saved
+    } catch (reason) {
+      toasts.show({ kind: 'error', text: describeError(reason) })
+      return null
+    } finally {
+      saveLock.current = false
+      setSaving(false)
+    }
+  }
+  /** Щелчок инструментом «Разделить»: при несохранённых правках или утверждённом варианте — сначала согласие. */
+  function requestSplit(segmentId: number, hit: LineHit): void {
+    const snapshot = editedSnapshot()
+    const segment = editing?.segments.find(s => s.id === segmentId)
+    if (!snapshot || !segment || saveLock.current) return
+    const split: SplitTarget = { segmentId, expected: segment.geometry.coordinates, index: hit.index, point: hit.splitPoint }
+    const touched = new Set([segmentId, ...(dirty && pending ? pending.segments.map(s => s.id) : [])])
+    const approvedIndex = approvedTouched(snapshot, touched)
+    if (dirty || approvedIndex >= 0) {
+      setSplitAsk({ split, save: dirty, approvedLetter: approvedIndex >= 0 ? variantLetter(approvedIndex) : null })
+    } else {
+      void runSplit(split)
+    }
+  }
+  /** Сохраняет черновик (если есть правки) и делит участок; линия не меняется, появляется узел. */
+  async function runSplit(split: SplitTarget): Promise<void> {
+    let snapshot = editedSnapshot()
+    if (!snapshot || saveLock.current) return
+    if (dirty) {
+      const approvedIndex = approvedTouched(snapshot, new Set(pending?.segments.map(s => s.id)))
+      snapshot = await persist(snapshot, snapshot.details.variants[approvedIndex]?.id)
+      if (!snapshot) return
+    }
+    const { route, variants } = snapshot.details
+    const approved = route.isArchive ? undefined : variants.find(v => v.status === 'approved' && v.segmentIds.includes(split.segmentId))
+    saveLock.current = true
+    setSaving(true)
+    try {
+      const saved = await window.maytrail.splitCompareSegment(route.id, { ...split, version: snapshot.version, confirmedVariantId: approved?.id })
+      if (target === 'archive') {
+        setTrack(saved)
+      } else {
+        setRouteSnapshot(saved)
+        setDetails(saved.details)
+      }
+      loadDraft(saved.details)
+      setSelectedId(split.segmentId)
+      toasts.show({ kind: 'success', text: 'Участок разделён' })
     } catch (reason) {
       toasts.show({ kind: 'error', text: describeError(reason) })
     } finally {
@@ -407,9 +475,6 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
         layerRevision={basemap.layerRevision}
         onLayerUnavailable={basemap.onUnavailable}
         dimTiles={basemap.dimTiles}
-        onMapClick={() => {
-          if (tool === 'split') toasts.notImplemented(TOOLS[tool].label)
-        }}
       >
         <TrackOverlay lines={neighborLines} color="var(--line-neighbor)" dashed
           label={neighborYear !== null ? String(neighborYear) : undefined} labelAtEnd theme={basemap.theme} />
@@ -448,6 +513,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             onMenu={(index, x, y) => menu.openAt(x, y, [{ label: 'Удалить точку', icon: 'trash', danger: true,
               shortcut: 'Del / ⌫', onSelect: () => editPoint(selected.id, { kind: 'remove', index }) }])} />}
         </>}
+        {tool === 'split' && draft && !saving && <ArchiveSegmentPicker segments={draft.visible} onPick={requestSplit} />}
         {!searchOpen && mode === 'snap' && tool !== 'snap' && proposal && (
           <CandidatePreview candidate={proposal} theme={basemap.theme} />
         )}
@@ -587,7 +653,7 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
                   Притягивание
                 </button>
               </div>
-              {mode === 'manual' && (
+              {mode === 'manual' && tool !== 'split' && (
                 <p className="side-panel__note">{tool === 'move' ? (selected ? 'Перетащите выделенный участок на карте.' : `Перетащите весь ${whole} или выберите участок в списке ниже.`) : (selected ? 'Точки выбранного участка доступны на карте.' : 'Выберите участок на карте или в списке.')}</p>
               )}
               {(mode === 'snap' || searchOpen) && <div className="range-field">
@@ -622,6 +688,9 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
             <div className="sidebar-section">
               {selected && tool === 'select' && <p className="side-panel__note">
                 Перетащите точку или выделите её и нажмите Delete. Чтобы добавить точку, нажмите правой кнопкой на линию.
+              </p>}
+              {tool === 'split' && <p className="side-panel__note">
+                Щёлкните по линии там, где участок нужно разделить, — части можно будет сдвигать отдельно. Линия не меняется, разделение записывается сразу.
               </p>}
               <span className="section-label">
                 {target === 'archive' ? `Участки трека ${trackYear ?? ''}` : `Участки варианта ${currentLine?.letter ?? ''}`}
@@ -710,6 +779,11 @@ export function CompareScreen({ routeId, variantId, archiveId, startSnap }: Comp
       {confirmSave !== null && <ActionDialog title="Сохранить маршрут?" submitLabel="Сохранить маршрут"
         onClose={() => setConfirmSave(null)} onSubmit={() => save(true)}>
         <p>После сохранения вариант {confirmSave} перейдёт из утверждённого в черновик.</p>
+      </ActionDialog>}
+      {splitAsk !== null && <ActionDialog title="Разделить участок?" submitLabel={splitAsk.save ? 'Сохранить и разделить' : 'Разделить'}
+        focusSubmit onClose={() => setSplitAsk(null)} onSubmit={() => runSplit(splitAsk.split)}>
+        {splitAsk.save && <p>Разделение записывается сразу, поэтому несохранённые изменения {target === 'archive' ? 'трека' : 'маршрута'} будут сохранены.</p>}
+        {splitAsk.approvedLetter !== null && <p>Вариант {splitAsk.approvedLetter} перейдёт из утверждённого в черновик.</p>}
       </ActionDialog>}
     </div>
   )

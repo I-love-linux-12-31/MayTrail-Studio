@@ -4,7 +4,7 @@ import { openDatabase } from './database'
 import { getRouteDetails } from './routeOverview'
 import {
   approveVariant, listVariantsByRoute, polylineLengthM, createNode, createSegment, createSurface, createVariant, deleteRoute, deleteSegment, deleteVariant,
-  getRoute, getVariant, listVariantSegments, reversedSegmentIds, setVariantSegments, updateRoute, updateVariant
+  getRoute, getVariant, listVariantSegments, reversedSegmentIds, setRouteAligned, setVariantSegments, updateRoute, updateVariant
 } from './repository'
 
 function readName(value: unknown): string {
@@ -64,6 +64,10 @@ export function manageRoute(routeId: number, req: Record<string, unknown>): void
       updateRoute(routeId, { year })
       return
     }
+    case 'aligned':
+      if (typeof req.value !== 'boolean' || !getRoute(routeId)?.isArchive) throw new Error('Отметка «выровнен» доступна только архивному треку')
+      setRouteAligned(routeId, req.value)
+      return
     case 'rename': updateRoute(routeId, { name: readName(req.name) }); return
     case 'archive': updateRoute(routeId, { isArchive: true }); return
     case 'delete': deleteRoute(routeId); return

@@ -69,6 +69,7 @@ export const IpcChannel = {
   ArchiveSave: 'archive:save',
   CompareRoute: 'compare:route',
   CompareRouteSave: 'compare:route-save',
+  CompareSplit: 'compare:split',
   ArchiveSearchAll: 'archive:search-all',
   ArchiveSearchProgress: 'archive:search-progress',
   ArchiveSearchCancel: 'archive:search-cancel',
@@ -183,7 +184,7 @@ export type VariantAction =
   | { kind: 'rename'; name: string; confirmedVariantId?: number }
   | { kind: 'duplicate' | 'archive' | 'delete' }
 
-export type RouteAction = { kind: 'doNotSnap'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
+export type RouteAction = { kind: 'doNotSnap' | 'aligned'; value: boolean } | { kind: 'year'; year: number } | { kind: 'rename'; name: string } | { kind: 'archive' | 'delete' }
 
 export type BranchAnchor =
   | { variantId: number; nodeId: number; index: number; extend?: true }
@@ -251,6 +252,18 @@ export type SegmentEditRequest = SegmentEdit & {
 export interface ArchiveTrackSnapshot {
   details: RouteDetails
   version: string
+}
+
+/** Разделение участка в сравнении: точка на ребре index (как у «Разделить участок» в редакторе). */
+export interface CompareSplitRequest {
+  version: string
+  segmentId: number
+  /** Линия участка, которую видел пользователь: защита от устаревшего снимка. */
+  expected: Position[]
+  index: number
+  point: Position
+  /** Согласие перевести утверждённый вариант рабочего маршрута в черновик. */
+  confirmedVariantId?: number
 }
 
 /** Геометрия маршрута для показа и экспорта. */
@@ -381,6 +394,11 @@ export interface MayTrailApi {
   areaPrefetchStatus(): Promise<AreaPrefetchStatus>
 
   getAppInfo(): Promise<AppInfo>
+  /**
+   * «Крупный интерфейс» (макет S4): масштаб окна, 1 — обычный, 1,15 — крупный.
+   * Работает в preload (webFrame), без основного процесса, поэтому и до входа.
+   */
+  setInterfaceScale(factor: number): void
   /** Задан ли пароль, сделан ли выбор при первом запуске и выполнен ли вход (ФТ-12). */
   getAuthStatus(): Promise<AuthStatus>
   /** Задаёт пароль (первый запуск или работа без пароля) и открывает доступ. */
@@ -430,6 +448,8 @@ export interface MayTrailApi {
   getCompareRoute(routeId: number): Promise<ArchiveTrackSnapshot>
   /** confirmedVariantId — согласие перевести затронутый утверждённый вариант в черновик. */
   saveCompareRoute(routeId: number, version: string, edits: ArchiveEdits, confirmedVariantId?: number): Promise<ArchiveTrackSnapshot>
+  /** «Разделить» в сравнении: архивный трек или рабочий маршрут, записывается сразу. */
+  splitCompareSegment(routeId: number, request: CompareSplitRequest): Promise<ArchiveTrackSnapshot>
   getRouteTrack(routeId: number): Promise<RouteTrack>
   /**
    * Экспортирует маршрут: открывает диалог сохранения с фильтрами GPX/KML/KMZ,

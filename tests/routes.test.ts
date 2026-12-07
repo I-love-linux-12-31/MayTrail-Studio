@@ -1,7 +1,7 @@
 import { testDistrictDisconnect, testRingSnap, testRouteSnapFlag, testSnapTrailBoundary, testSnapSharedAnchors, testSnapEndpoints, testSnapAroundCorner, testJoinedTrailSnap, testMagneticDrawing, testOsm } from './osmSnapping'
 import { testArchiveImport } from './archiveImport'
 import { testNeighbourYearSearch, testWholeArchiveSearch, testWholeArchiveSearchDuration } from './archiveSearch'
-import { testCompareRouteEditing } from './compareEditing'
+import { testCompareRouteEditing, testCompareSplitAndAligned } from './compareEditing'
 import { testAreaDisconnectAndResume, testDisconnectedMap, testAreaPrefetchTiles, testAreaPrefetchTrails, testInDistrictMigration, testTileGrid, testTrailCache } from './offlineCache'
 import { testVariantExport } from './variantExport'
 import { testRouteApprovalAndSurface, testSurfaceTravelTime } from './routeApprovalAndSurface'
@@ -264,6 +264,8 @@ async function run(): Promise<void> {
   console.log('OK: поиск по соседнему году находит петлю, у которой финиш идёт по стартовой улице')
   await withTestDatabase(testCompareRouteEditing)
   console.log('OK: в сравнении правится текущий маршрут по архивному ориентиру; утверждённый вариант — с согласия')
+  await withTestDatabase(testCompareSplitAndAligned)
+  console.log('OK: «Разделить» в сравнении не меняет линию; сдвиг и ручная отметка делают трек выровненным')
   await withTestDatabase(testVariantExport)
   console.log('OK: пакетный экспорт сохраняет варианты, метаданные и разрывы трека; конфликт не меняет предыдущие файлы')
   await withTestDatabase(testSurfaceTravelTime)

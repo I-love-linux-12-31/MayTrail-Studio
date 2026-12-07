@@ -26,6 +26,7 @@ interface RouteRow {
   year: number
   is_archive: number
   do_not_snap: number
+  aligned_at: string | null
   created_at: string
   updated_at: string
 }
@@ -37,6 +38,7 @@ function mapRoute(row: RouteRow): Route {
     year: row.year,
     isArchive: toBoolean(row.is_archive),
     doNotSnap: toBoolean(row.do_not_snap),
+    alignedAt: row.aligned_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -97,6 +99,13 @@ export function updateRoute(id: number, patch: RoutePatch): Route | undefined {
   fields.push("updated_at = datetime('now')")
   openDatabase().prepare(`UPDATE route SET ${fields.join(', ')} WHERE id = ?`).run(...values, id)
   return getRoute(id)
+}
+
+/** Отметка «выровнен» у архивного трека (ФТ-10): время отметки или её снятие. */
+export function setRouteAligned(id: number, aligned: boolean): void {
+  openDatabase()
+    .prepare("UPDATE route SET aligned_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?")
+    .run(toInteger(aligned), id)
 }
 
 /** Удаляет маршрут; каскадно узлы, участки, покрытия и варианты. */

@@ -45,6 +45,7 @@ npm run dev
 | `npm run dist:linux` | пакеты для Linux x64: AppImage, deb, rpm, tar.gz |
 | `npm run dist:linux:rpm` | только rpm-пакет для Linux x64 |
 | `npm run dist:dir` | распакованное приложение без установщика (для быстрой проверки) |
+| `npm run licenses` | обновить список сторонних компонентов и их лицензий (`src/shared/thirdPartyLicenses.json`) |
 
 ## 4. Сборка установщиков
 
@@ -92,6 +93,7 @@ for s in 16 24 32 48 64 128 256 512; do inkscape build/icon.svg --export-type=pn
 - **Интерфейс работает в Chromium 108.** Vite собирает код под `chrome108`, а TypeScript разрешает только API до ES2022. Не используйте CSS nesting (нужен Chrome 112), `Array.prototype.toSorted` (Chrome 110) и другие возможности новее Chrome 108. Перед добавлением библиотеки проверьте, что она работает в Chromium 108.
 - **Основной процесс работает на Node 16.17.** В нём нет глобального `fetch`. Для HTTP-запросов используйте `net.request` из Electron или модуль `https`.
 - **32-битного Linux нет.** Electron перестал выпускать сборки linux-ia32 начиная с версии 19, поэтому для Linux собирается только x64.
+- **Лицензии сторонних компонентов.** Раздел «О программе» показывает состав сборки и тексты лицензий из `src/shared/thirdPartyLicenses.json`. После добавления, удаления или обновления зависимостей запустите `npm run licenses` и закоммитьте файл. Скрипт `scripts/third-party-licenses.mjs` берёт Electron, библиотеки интерфейса (список `RENDERER_PACKAGES` — пополните его, если в интерфейс добавится библиотека), иконки Lucide (`scripts/third-party/lucide-LICENSE.txt`) и всё дерево зависимостей better-sqlite3, которое попадает в `app.asar`.
 - **TLS на Windows 7.** Chromium 108 проверяет сертификаты системным верификатором, а хранилище корней Windows 7 SP1 устарело. Поэтому `src/main/index.ts` включает встроенный верификатор Chromium (`--enable-features=ChromeRootStoreUsed` на Windows до app ready) — якоря доверия зашиты в бинарник Electron.
 
 ## 6. Автоматическая сборка релизов (GitHub Actions)

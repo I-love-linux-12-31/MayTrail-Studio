@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { archiveEdits, moveRouteDraft, replacedLine } from '../src/shared/archiveAlignment'
 import type { Position } from '../src/shared/model'
 import { searchArchiveSegment } from '../src/main/archiveMatch'
-import { readArchiveTrack, readWorkingRoute, saveRouteEdits } from '../src/main/archiveShift'
+import { readArchiveTrack, readWorkingRoute, saveRouteEdits, shiftArchiveTrack, splitCompareSegment } from '../src/main/archiveShift'
+import { manageRoute } from '../src/main/routeManagement'
 import {
   createNode, createRoute, createSegment, createSurface, createVariant, listSurfacesBySegment, setVariantSegments
 } from '../src/main/repository'
@@ -96,4 +97,56 @@ export async function testCompareRouteEditing(): Promise<void> {
   assert.throws(() => saveRouteEdits(current.routeId, snapshot.version, forged({ state: 'snapped', osmWayId: 'w9' }), undefined), /в редакторе/)
   assert.throws(() => saveRouteEdits(current.routeId, snapshot.version, forged({ state: 'not_matched' }), undefined), /в редакторе/)
   assert.equal(readWorkingRoute(current.routeId).version, snapshot.version)
+}
+
+/** «Разделить» в сравнении и отметка «выровнен» у архивного трека (ФТ-10, макет R1). */
+export async function testCompareSplitAndAligned(): Promise<void> {
+  const archive = createArchiveTrack(20)
+  let snapshot = readArchiveTrack(archive.routeId)
+  assert.equal(snapshot.details.route.alignedAt, null)
+  const line = archive.geometry.coordinates
+  const cut = at(950, 20)
+  const split = (version: string, extra: Record<string, unknown> = {}) => splitCompareSegment(archive.routeId,
+    { version, segmentId: archive.segmentId, expected: line, index: 10, point: cut, ...extra })
+
+  assert.throws(() => split('устарела'), /изменился/)
+  assert.throws(() => split(snapshot.version, { expected: line.slice(1) }), /изменилась/)
+  assert.throws(() => split(snapshot.version, { index: 0 }), /точку на линии/)
+
+  // Линия не меняется: части в порядке варианта дают исходную ломаную с точкой разреза.
+  snapshot = split(snapshot.version)
+  const { segments, variants, nodes } = snapshot.details
+  assert.equal(segments.length, 2)
+  assert.equal(nodes.length, 3)
+  const ordered = variants[0].segmentIds.map(id => segments.find(s => s.id === id)!)
+  assert.equal(ordered[0].id, archive.segmentId)
+  assert.deepEqual(ordered[0].geometry.coordinates.at(-1), cut)
+  assert.deepEqual(ordered[1].geometry.coordinates[0], cut)
+  assert.deepEqual([...ordered[0].geometry.coordinates, ...ordered[1].geometry.coordinates.slice(1)],
+    [...line.slice(0, 10), cut, ...line.slice(10)])
+  // Разделение — не выравнивание: линия та же.
+  assert.equal(snapshot.details.route.alignedAt, null)
+
+  // Сохранённый сдвиг второй части выравнивает трек.
+  const shifted = shiftArchiveTrack(archive.routeId, snapshot.version, [{ segmentId: ordered[1].id, offset: [0.0001, 0] }])
+  assert.notEqual(shifted.details.route.alignedAt, null)
+  manageRoute(archive.routeId, { kind: 'aligned', value: false })
+  assert.equal(readArchiveTrack(archive.routeId).details.route.alignedAt, null)
+  manageRoute(archive.routeId, { kind: 'aligned', value: true })
+  assert.notEqual(readArchiveTrack(archive.routeId).details.route.alignedAt, null)
+
+  // Рабочий маршрут: отметки нет, разделение утверждённого варианта — только с согласия.
+  const current = createWorkingRoute()
+  assert.throws(() => manageRoute(current.routeId, { kind: 'aligned', value: true }), /архивному треку/)
+  const working = readWorkingRoute(current.routeId)
+  const second = working.details.segments.find(s => s.id === current.second)!
+  const request = { version: working.version, segmentId: second.id, expected: second.geometry.coordinates, index: 3, point: at(1250, 0) }
+  assert.throws(() => splitCompareSegment(current.routeId, request), /подтвердите перевод в черновик/)
+  const saved = splitCompareSegment(current.routeId, { ...request, confirmedVariantId: current.variantId })
+  assert.equal(saved.details.variants[0].status, 'draft')
+  assert.equal(saved.details.variants[0].segmentIds.length, 3)
+  // Ручное покрытие делится по точке разреза: 0–250 м остаётся, 250–500 м уходит во вторую часть.
+  const parts = saved.details.variants[0].segmentIds.slice(1).map(id => saved.details.segments.find(s => s.id === id)!)
+  assert.deepEqual(parts.map(p => p.surfaces.map(s => [s.surface, Math.round(s.fromM), Math.round(s.toM)])),
+    [[['asphalt', 0, 250]], [['asphalt', 0, 250]]])
 }

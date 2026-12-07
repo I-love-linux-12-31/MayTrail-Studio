@@ -423,3 +423,88 @@
   margin-top: 10px;
 }
 
+
+/* --- О программе: источники данных и лицензия -------------------------------- */
+
+.about-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 560px;
+}
+
+.external-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+.external-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.license-text {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+/* --- Сторонние компоненты ------------------------------------------------------ */
+
+.third-party + .third-party {
+  margin-top: 16px;
+}
+
+.third-party__title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.third-party__note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.third-party__item {
+  border-bottom: 1px solid var(--border);
+}
+
+.third-party__summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.third-party__name {
+  font-weight: 500;
+}
+
+.third-party__version {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.third-party__license {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.third-party__site {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.third-party__item .license-text {
+  max-height: 260px;
+  margin-bottom: 10px;
+  overflow: auto;
+}

@@ -315,8 +315,9 @@ export function RouteLayers({
 /** Попадание по линии архивного участка инструментом «Выбор». */
 export function ArchiveSegmentPicker({ segments, onPick, onInsertMenu }: {
   segments: RouteDetails['segments']
-  onPick: (id: number) => void
-  onInsertMenu: (id: number, hit: LineHit, x: number, y: number) => void
+  /** hit — место щелчка на линии участка (для «Разделить»). */
+  onPick: (id: number, hit: LineHit) => void
+  onInsertMenu?: (id: number, hit: LineHit, x: number, y: number) => void
 }) {
   const { map, isCurrent } = useMap()
   const callbacks = useRef({ onPick, onInsertMenu })
@@ -327,10 +328,10 @@ export function ArchiveSegmentPicker({ segments, onPick, onInsertMenu }: {
     for (const s of segments) {
       const vertices = s.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng))
       L.polyline(vertices, { weight: 14, opacity: 0, bubblingMouseEvents: false }).addTo(group)
-        .on('click', () => callbacks.current.onPick(s.id))
+        .on('click', (event: L.LeafletMouseEvent) => callbacks.current.onPick(s.id, locateEdge(map, vertices, event)))
         .on('contextmenu', (event: L.LeafletMouseEvent) => {
           L.DomEvent.stop(event.originalEvent)
-          callbacks.current.onInsertMenu(s.id, locateEdge(map, vertices, event), event.originalEvent.clientX, event.originalEvent.clientY)
+          callbacks.current.onInsertMenu?.(s.id, locateEdge(map, vertices, event), event.originalEvent.clientX, event.originalEvent.clientY)
         })
     }
     return () => { group.remove() }

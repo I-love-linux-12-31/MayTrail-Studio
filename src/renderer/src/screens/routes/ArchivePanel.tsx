@@ -2,7 +2,6 @@ import { useMemo, useState, type MouseEvent } from 'react'
 import type { RouteSummary } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
 import { Menu, useMenu } from '../../components/Menu'
-import { useToasts } from '../../components/Toasts'
 import { EmptyState } from '../../components/ui'
 import { formatKm, plural } from '../../lib/format'
 
@@ -18,6 +17,8 @@ interface ArchivePanelProps {
   onDelete: (track: RouteSummary) => void
   onCompare: (id: number) => void
   onExport: (routeId: number) => void
+  /** Поставить или снять отметку «выровнен» (ФТ-10). */
+  onAligned: (track: RouteSummary, aligned: boolean) => void
 }
 
 type ArchiveFilter = 'all' | 'aligned' | 'unmatched'
@@ -27,8 +28,7 @@ interface YearGroup {
   tracks: RouteSummary[]
 }
 
-export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCompare, onDelete }: ArchivePanelProps) {
-  const toasts = useToasts()
+export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCompare, onDelete, onAligned }: ArchivePanelProps) {
   const menu = useMenu()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ArchiveFilter>('all')
@@ -57,6 +57,9 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCo
       },
       { label: 'Экспорт…', icon: 'download', onSelect: () => onExport(track.route.id) },
       { label: 'Исправить год…', icon: 'pencil', onSelect: () => onYear(track) },
+      track.route.alignedAt === null
+        ? { label: 'Отметить выровненным', icon: 'checkCircle', onSelect: () => onAligned(track, true) }
+        : { label: 'Снять отметку «выровнен»', icon: 'xCircle', onSelect: () => onAligned(track, false) },
       { kind: 'separator' },
       {
         label: 'Удалить из архива',
@@ -88,8 +91,7 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCo
           <FilterButton active={filter === 'all'} onClick={() => setFilter('all')}>
             Все
           </FilterButton>
-          {/* Состояние выравнивания треков появится вместе с ФТ-10. */}
-          <FilterButton active={filter === 'aligned'} onClick={() => toasts.notImplemented('Фильтр «Выровнены»')}>
+          <FilterButton active={filter === 'aligned'} onClick={() => setFilter(filter === 'aligned' ? 'all' : 'aligned')}>
             Выровнены
           </FilterButton>
           <FilterButton active={filter === 'unmatched'} onClick={() => setFilter(filter === 'unmatched' ? 'all' : 'unmatched')}>
@@ -149,9 +151,7 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCo
                       <span className="archive-track__length mono">
                         {track.lengthM !== null ? formatKm(track.lengthM) : '—'}
                       </span>
-                      <span className="archive-track__state">
-                        {track.notMatchedCount > 0 ? `${track.notMatchedCount} не сопост.` : ''}
-                      </span>
+                      <TrackState track={track} />
                     </button>
                   ))}
               </div>
@@ -177,10 +177,22 @@ function FilterButton({ active, onClick, children }: { active: boolean; onClick:
   )
 }
 
+/** Состояние трека как в макете R1: несопоставленные участки важнее отметки «выровнен». */
+function TrackState({ track }: { track: RouteSummary }) {
+  if (track.notMatchedCount > 0) {
+    return <span className="archive-track__state">{track.notMatchedCount} не сопост.</span>
+  }
+  if (track.route.alignedAt !== null) {
+    return <span className="archive-track__state archive-track__state--done">выровнен</span>
+  }
+  return <span className="archive-track__state">не выровнен</span>
+}
+
 function filterTracks(tracks: RouteSummary[], query: string, filter: ArchiveFilter): RouteSummary[] {
   const needle = query.trim().toLowerCase()
   return tracks.filter(track => {
     if (filter === 'unmatched' && track.notMatchedCount === 0) return false
+    if (filter === 'aligned' && track.route.alignedAt === null) return false
     if (needle === '') return true
     return String(track.route.year).startsWith(needle) || track.route.name.toLowerCase().includes(needle)
   })

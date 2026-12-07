@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IpcChannel, type MayTrailApi } from '@shared/ipc'
 
 // Preload работает в песочнице (sandbox: true): доступны только electron и
@@ -32,6 +32,7 @@ const api: MayTrailApi = {
   stopAreaPrefetch: () => ipcRenderer.invoke(IpcChannel.OfflineStop),
   areaPrefetchStatus: () => ipcRenderer.invoke(IpcChannel.OfflineStatus),
   getAppInfo: () => ipcRenderer.invoke(IpcChannel.GetAppInfo),
+  setInterfaceScale: factor => webFrame.setZoomFactor(Math.min(1.5, Math.max(1, factor))),
   getAuthStatus: () => ipcRenderer.invoke(IpcChannel.AuthStatus),
   createPassword: password => ipcRenderer.invoke(IpcChannel.AuthCreatePassword, { password }),
   skipPassword: () => ipcRenderer.invoke(IpcChannel.AuthSkipPassword),
@@ -76,6 +77,7 @@ const api: MayTrailApi = {
   getCompareRoute: routeId => ipcRenderer.invoke(IpcChannel.CompareRoute, { routeId }),
   saveCompareRoute: (routeId, version, edits, confirmedVariantId) =>
     ipcRenderer.invoke(IpcChannel.CompareRouteSave, { routeId, version, edits, confirmedVariantId }),
+  splitCompareSegment: (routeId, request) => ipcRenderer.invoke(IpcChannel.CompareSplit, { ...request, routeId }),
   getRouteTrack: routeId => ipcRenderer.invoke(IpcChannel.RoutesTrack, { routeId }),
   pickExportFolder: () => ipcRenderer.invoke(IpcChannel.RoutesExportFolder),
   exportVariants: request => ipcRenderer.invoke(IpcChannel.RoutesExportVariants, request),
