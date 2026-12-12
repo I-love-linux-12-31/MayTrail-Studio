@@ -2,7 +2,7 @@
   "name": "maytrail-studio",
   "productName": "MayTrail Studio",
   "desktopName": "maytrail-studio.desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Приложение для разработки маршрутов «Майской прогулки»",
   "license": "BSD-3-Clause",
   "author": "MayTrail Studio Team",
