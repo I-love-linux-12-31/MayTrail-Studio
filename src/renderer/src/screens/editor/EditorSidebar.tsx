@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../../components/Icon'
 import { fitToLines, type VariantLayer } from '../../components/MapLayers'
 import { Button, EmptyState, IconButton, LineSwatch, StatusPill } from '../../components/ui'
 import { useMap } from '../../components/MapView'
-import { formatDuration, formatKm, formatUpdatedAt } from '../../lib/format'
+import { formatDuration, formatKm, formatRouteKm, formatUpdatedAt } from '../../lib/format'
 import { SURFACE_SHORT, type SegmentStats, type VariantStats } from '@shared/routeStats'
 
 // Левая панель редактора (макеты E1–E11): маршрут, варианты, участки активного
@@ -137,7 +137,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
                   </span>
                 )}
                 <StatusPill status={variant.status} />
-                <span className="variant-row__length mono">{formatKm(layer.stats.lengthM)}</span>
+                <span className="variant-row__length mono">{formatRouteKm(layer.stats.lengthM)}</span>
                 <button
                   type="button"
                   className="variant-row__eye"
@@ -182,7 +182,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
           <div className="totals-row">
             <div>
               <div className="section-label">Итого · {active.letter}</div>
-              <div className="totals-row__value mono">{formatKm(active.lengthM)} км</div>
+              <div className="totals-row__value mono">{formatRouteKm(active.lengthM)} км</div>
             </div>
             <div className="totals-row__right">
               <div className="section-label">В пути</div>
@@ -239,7 +239,7 @@ function SegmentRow({
         {segment.fromLabel} → {segment.toLabel}
       </span>
       <span className="segment-row__surface">{SURFACE_SHORT[segment.mainSurface]}</span>
-      <span className="segment-row__length mono">{formatKm(segment.lengthM)}</span>
+      <span className="segment-row__length mono">{formatRouteKm(segment.lengthM)}</span>
       <span className={`segment-row__state ${state?.tone ?? ''}`} role="img" aria-label={state?.title ?? 'Без привязки'} title={state?.title ?? 'Без привязки'}>
         {state !== null ? <Icon name={state.icon} size={14} /> : <Icon name="unlink" size={14} className="faint" />}
       </span>

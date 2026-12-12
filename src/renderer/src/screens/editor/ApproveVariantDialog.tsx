@@ -2,7 +2,7 @@ import { Icon } from '../../components/Icon'
 import type { VariantLayer } from '../../components/MapLayers'
 import { ActionDialog } from '../../components/ActionDialog'
 import { Callout, LineSwatch, StatusPill } from '../../components/ui'
-import { formatDuration, formatKm } from '../../lib/format'
+import { formatDuration, formatRouteKm } from '../../lib/format'
 
 interface ApproveVariantDialogProps {
   target: VariantLayer
@@ -41,7 +41,7 @@ function TransitionRow({ layer, to }: { layer: VariantLayer; to: 'draft' | 'appr
       <span className="check-list__name">
         {layer.stats.title}
         <span className="check-list__sub mono">
-          {formatKm(layer.stats.lengthM)} км · {formatDuration(layer.stats.hours)}
+          {formatRouteKm(layer.stats.lengthM)} км · {formatDuration(layer.stats.hours)}
         </span>
       </span>
       <StatusPill status={layer.stats.variant.status} />

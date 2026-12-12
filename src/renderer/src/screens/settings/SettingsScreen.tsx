@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AreaPrefetchForm } from './AreaPrefetchForm'
 import { OsmDownloadPanel } from './OsmDownloadPanel'
+import { UserGuideDialog } from './UserGuideDialog'
 import type { AppSettings, AppSettingsPatch, BackupRestoreCandidate, TileCacheStats } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { Icon, type IconName } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
-import { Button, Callout, IconButton, Modal, Toggle } from '../../components/ui'
+import { Button, Callout, ExternalLink, IconButton, Modal, Toggle } from '../../components/ui'
 import { authErrorText, checkNewPassword, newPasswordHint, type NewPasswordCheck } from '../../lib/auth'
 import { backupState, fileName, formatBackupContents, formatBackupDate } from '../../lib/backup'
 import { describeError, formatBytes, formatSpeed, plural } from '../../lib/format'
@@ -927,22 +928,10 @@ interface ThirdPartyGroup {
 const THIRD_PARTY_GROUPS: ThirdPartyGroup[] = THIRD_PARTY.groups
 const THIRD_PARTY_COUNT = THIRD_PARTY_GROUPS.reduce((sum, group) => sum + group.components.length, 0)
 
-/**
- * Внешняя ссылка: окно приложения сторонние страницы не открывает (ТЗ, Р-9),
- * основной процесс передаёт адрес системному браузеру.
- */
-function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a className="external-link" href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  )
-}
-
 function AboutSection() {
   const workspace = useWorkspace()
-  const toasts = useToasts()
   const info = workspace.appInfo
+  const [guideOpen, setGuideOpen] = useState(false)
   const [licenseOpen, setLicenseOpen] = useState(false)
   const [thirdPartyOpen, setThirdPartyOpen] = useState(false)
   return (
@@ -951,7 +940,7 @@ function AboutSection() {
         title={`${info?.name ?? 'MayTrail Studio'} ${info?.version ?? ''}`}
         hint="Приложение для разработки маршрутов «Майской прогулки»"
       >
-        <Button icon="fileText" onClick={() => toasts.notImplemented('Руководство пользователя')}>
+        <Button icon="fileText" onClick={() => setGuideOpen(true)}>
           Руководство пользователя
         </Button>
       </SettingRow>
@@ -1017,6 +1006,7 @@ function AboutSection() {
           <pre className="license-text">{LICENSE_TEXT.trim()}</pre>
         </Modal>
       )}
+      {guideOpen && <UserGuideDialog onClose={() => setGuideOpen(false)} />}
       {thirdPartyOpen && <ThirdPartyDialog onClose={() => setThirdPartyOpen(false)} />}
     </SettingsSectionBlock>
   )

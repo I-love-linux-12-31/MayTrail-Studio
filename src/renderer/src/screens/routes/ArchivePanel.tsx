@@ -3,7 +3,7 @@ import type { RouteSummary } from '@shared/ipc'
 import { Icon } from '../../components/Icon'
 import { Menu, useMenu } from '../../components/Menu'
 import { EmptyState } from '../../components/ui'
-import { formatKm, plural } from '../../lib/format'
+import { formatRouteKm, plural } from '../../lib/format'
 
 // Архив по годам (ФТ-09, макет R1): поиск по году и названию, группы лет
 // раскрываются, трек открывается двойным щелчком.
@@ -149,7 +149,7 @@ export function ArchivePanel({ archive, onImport, onOpen, onExport, onYear, onCo
                       <span className="archive-track__dash" />
                       <span className="archive-track__name">{track.route.name}</span>
                       <span className="archive-track__length mono">
-                        {track.lengthM !== null ? formatKm(track.lengthM) : '—'}
+                        {track.lengthM !== null ? formatRouteKm(track.lengthM) : '—'}
                       </span>
                       <TrackState track={track} />
                     </button>

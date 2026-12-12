@@ -7,7 +7,7 @@ import { Icon } from '../../components/Icon'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
 import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Logo } from '../../components/ui'
-import { describeError, formatKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
+import { describeError, formatRouteKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
 import { backupAgeText, backupState } from '../../lib/backup'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ArchivePanel } from './ArchivePanel'
@@ -280,7 +280,7 @@ function RouteRow({ summary, selected, onSelect, onOpen, onKeyDown, onContextMen
       <td className="mono">{variants.length === 0 ? '—' : `${variants.length} · ${letters}`}</td>
       <td className="mono">
         {approved !== undefined ? (
-          `${variantLetter(approvedIndex)} · ${formatKm(approved.lengthM)} км`
+          `${variantLetter(approvedIndex)} · ${formatRouteKm(approved.lengthM)} км`
         ) : (
           <span className="muted">— не выбран</span>
         )}

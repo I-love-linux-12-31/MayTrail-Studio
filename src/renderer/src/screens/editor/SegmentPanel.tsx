@@ -2,7 +2,7 @@ import { SURFACES, type Surface } from '@shared/model'
 import { Icon } from '../../components/Icon'
 import { snapCandidateMetrics, type SnapCandidate, type SnapProgress } from '@shared/osm'
 import { Button, IconButton, Toggle } from '../../components/ui'
-import { formatDuration, formatKm } from '../../lib/format'
+import { formatDuration, formatRouteKm } from '../../lib/format'
 import { SURFACE_TITLE, type SegmentStats } from '@shared/routeStats'
 
 
@@ -50,7 +50,7 @@ export function SegmentPanel({ approvalWarning, segment, variantLetter, snapTole
       <div className="metric-row">
         <div>
           <div className="section-label">Длина</div>
-          <div className="metric-row__value mono">{formatKm(segment.lengthM)} км</div>
+          <div className="metric-row__value mono">{formatRouteKm(segment.lengthM)} км</div>
         </div>
         <div>
           <div className="section-label">Время</div>
