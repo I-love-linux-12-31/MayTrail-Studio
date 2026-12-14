@@ -99,6 +99,18 @@ export function Callout({ kind = 'info', children }: { kind?: CalloutKind; child
   )
 }
 
+/**
+ * Внешняя ссылка: окно приложения сторонние страницы не открывает (ТЗ, Р-9),
+ * основной процесс передаёт адрес системному браузеру.
+ */
+export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a className="external-link" href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
 const STATUS_TITLE: Record<VariantStatus, string> = {
   approved: 'утверждён',
   draft: 'черновик',

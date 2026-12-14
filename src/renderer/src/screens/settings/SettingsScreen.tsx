@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AreaPrefetchForm } from './AreaPrefetchForm'
 import { OsmDownloadPanel } from './OsmDownloadPanel'
+import { UserGuideDialog } from './UserGuideDialog'
 import type { AppSettings, AppSettingsPatch, BackupRestoreCandidate, TileCacheStats } from '@shared/ipc'
 import type { TileLayer } from '@shared/model'
 import { Icon, type IconName } from '../../components/Icon'
 import { useToasts } from '../../components/Toasts'
-import { Button, Callout, IconButton, Modal, Toggle } from '../../components/ui'
+import { Button, Callout, ExternalLink, IconButton, Modal, Toggle } from '../../components/ui'
 import { authErrorText, checkNewPassword, newPasswordHint, type NewPasswordCheck } from '../../lib/auth'
 import { backupState, fileName, formatBackupContents, formatBackupDate } from '../../lib/backup'
 import { describeError, formatBytes, formatSpeed, plural } from '../../lib/format'
-import { setDarkMapPreference, setThemePreference, useViewPreferences, type ThemePreference } from '../../lib/theme'
+import { setDarkMapPreference, setLargeUiPreference, setThemePreference, useViewPreferences, type ThemePreference } from '../../lib/theme'
 import { useWorkspace, type Screen, type SettingsSection } from '../workspace/WorkspaceContext'
+// Текст лицензии берётся из файла LICENSE в корне репозитория и встраивается в сборку.
+import LICENSE_TEXT from '../../../../../LICENSE?raw'
+// Состав сборки и лицензии сторонних компонентов: npm run licenses.
+import THIRD_PARTY from '@shared/thirdPartyLicenses.json'
 
 const SECTIONS: { id: SettingsSection; title: string; icon: IconName }[] = [
   { id: 'speeds', title: 'Скорости движения', icon: 'gauge' },
@@ -85,7 +90,7 @@ export function SettingsScreen({ section, back }: SettingsScreenProps) {
             {item.title}
           </button>
         ))}
-        <div className="settings-nav__footer">MayTrail {workspace.appInfo?.version ?? ''} · Windows 7 SP1+</div>
+        <div className="settings-nav__footer">{workspace.appInfo?.name ?? 'MayTrail Studio'} {workspace.appInfo?.version ?? ''}</div>
       </nav>
 
       <div ref={scrollRef} className="settings-content" onScroll={onScroll}>
@@ -895,35 +900,151 @@ function AppearanceSection() {
       <SettingRow title="Карта в тёмной теме" hint="Подложка OSM приглушается; спутник показывается как есть">
         <Toggle checked={view.darkMap} label="Карта в тёмной теме" onChange={setDarkMapPreference} />
       </SettingRow>
-      <SettingRow title="Крупный интерфейс" hint="Шрифты и кнопки на 15 % больше — появится в следующих версиях">
-        <Toggle checked={false} label="Крупный интерфейс" disabled onChange={() => undefined} />
+      <SettingRow title="Крупный интерфейс" hint="Шрифты, кнопки и панели на 15 % больше; карте остаётся меньше места">
+        <Toggle checked={view.largeUi} label="Крупный интерфейс" onChange={setLargeUiPreference} />
       </SettingRow>
     </SettingsSectionBlock>
   )
 }
 
+/** Название лицензии и строка авторских прав — первые строки файла LICENSE. */
+const LICENSE_NAME = LICENSE_TEXT.split('\n')[0].trim()
+const LICENSE_COPYRIGHT = LICENSE_TEXT.match(/^Copyright.*$/m)?.[0].replace(/^Copyright \(c\)/, '©').trim() ?? ''
+
+interface ThirdPartyComponent {
+  name: string
+  version: string
+  license: string
+  url: string
+  text: string
+}
+
+interface ThirdPartyGroup {
+  title: string
+  note?: string
+  components: ThirdPartyComponent[]
+}
+
+const THIRD_PARTY_GROUPS: ThirdPartyGroup[] = THIRD_PARTY.groups
+const THIRD_PARTY_COUNT = THIRD_PARTY_GROUPS.reduce((sum, group) => sum + group.components.length, 0)
+
 function AboutSection() {
   const workspace = useWorkspace()
-  const toasts = useToasts()
   const info = workspace.appInfo
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [licenseOpen, setLicenseOpen] = useState(false)
+  const [thirdPartyOpen, setThirdPartyOpen] = useState(false)
   return (
     <SettingsSectionBlock id="about" title="О программе">
       <SettingRow
-        title={`MayTrail ${info?.version ?? ''}`}
-        hint="Приложение для разработки маршрутов «Майской прогулки». Windows 7 SP1 и новее, 32 и 64 бита; Linux x64."
+        title={`${info?.name ?? 'MayTrail Studio'} ${info?.version ?? ''}`}
+        hint="Приложение для разработки маршрутов «Майской прогулки»"
       >
-        <Button icon="fileText" onClick={() => toasts.notImplemented('Руководство пользователя')}>
+        <Button icon="fileText" onClick={() => setGuideOpen(true)}>
           Руководство пользователя
         </Button>
       </SettingRow>
-      <SettingRow title="Данные карт" hint="© участники OpenStreetMap (ODbL) · спутниковые снимки — только фон" />
-      <SettingRow title="Иконки" hint="В стиле Lucide, лицензия ISC" />
+      <SettingRow title="Лицензия" hint={`${LICENSE_NAME} · ${LICENSE_COPYRIGHT}`}>
+        <Button icon="fileText" onClick={() => setLicenseOpen(true)}>
+          Текст лицензии
+        </Button>
+      </SettingRow>
+      <SettingRow
+        title="Данные карт"
+        hint={
+          <span className="about-credits">
+            <span>
+              Подложка, дороги и тропы —{' '}
+              <ExternalLink href="https://www.openstreetmap.org/copyright">© участники OpenStreetMap</ExternalLink>,
+              лицензия ODbL.
+            </span>
+            <span>
+              Спутниковые снимки — <ExternalLink href="https://www.google.com/maps">© Google</ExternalLink> (
+              <ExternalLink href="https://www.google.com/intl/ru/help/terms_maps/">условия использования</ExternalLink>) и{' '}
+              <ExternalLink href="https://yandex.ru/maps">© Яндекс Карты</ExternalLink> (
+              <ExternalLink href="https://yandex.ru/legal/maps_termsofuse/">условия использования</ExternalLink>). Снимки
+              служат только фоном: длины, покрытие и привязка считаются по OpenStreetMap.
+            </span>
+          </span>
+        }
+      />
+      <SettingRow
+        title="Иконки"
+        hint={
+          <>
+            <ExternalLink href="https://lucide.dev/">Lucide</ExternalLink>, лицензия{' '}
+            <ExternalLink href="https://lucide.dev/license">ISC</ExternalLink>
+          </>
+        }
+      />
+      <SettingRow
+        title="Сторонние компоненты"
+        hint={`Electron, React, Leaflet, Lucide, better-sqlite3 и SQLite — всего ${THIRD_PARTY_COUNT} ${plural(THIRD_PARTY_COUNT, 'компонент', 'компонента', 'компонентов')}: версии, сайты и тексты лицензий`}
+      >
+        <Button icon="fileText" onClick={() => setThirdPartyOpen(true)}>
+          Компоненты и лицензии
+        </Button>
+      </SettingRow>
       {info !== null && (
         <SettingRow
           title="Окружение"
           hint={`Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node} · SQLite ${info.sqlite} · ${info.platform}-${info.arch}`}
         />
       )}
+      {licenseOpen && (
+        <Modal
+          title="Лицензия"
+          description={`${info?.name ?? 'MayTrail Studio'} распространяется на условиях ${LICENSE_NAME}`}
+          width={640}
+          onClose={() => setLicenseOpen(false)}
+          footer={
+            <Button variant="primary" data-initial-focus onClick={() => setLicenseOpen(false)}>
+              Закрыть
+            </Button>
+          }
+        >
+          <pre className="license-text">{LICENSE_TEXT.trim()}</pre>
+        </Modal>
+      )}
+      {guideOpen && <UserGuideDialog onClose={() => setGuideOpen(false)} />}
+      {thirdPartyOpen && <ThirdPartyDialog onClose={() => setThirdPartyOpen(false)} />}
     </SettingsSectionBlock>
+  )
+}
+
+/** Сторонние компоненты по группам; текст лицензии раскрывается по щелчку. */
+function ThirdPartyDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal
+      title="Сторонние компоненты"
+      description="Библиотеки в составе программы и тексты их лицензий"
+      width={720}
+      onClose={onClose}
+      footer={
+        <Button variant="primary" data-initial-focus onClick={onClose}>
+          Закрыть
+        </Button>
+      }
+    >
+      {THIRD_PARTY_GROUPS.map(group => (
+        <section key={group.title} className="third-party">
+          <h3 className="third-party__title">{group.title}</h3>
+          {group.note !== undefined && <p className="third-party__note">{group.note}</p>}
+          {group.components.map(component => (
+            <details key={component.name} className="third-party__item">
+              <summary className="third-party__summary">
+                <span className="third-party__name">{component.name}</span>
+                {component.version !== '' && <span className="third-party__version mono">{component.version}</span>}
+                <span className="third-party__license">{component.license}</span>
+              </summary>
+              <p className="third-party__site">
+                <ExternalLink href={component.url}>{component.url.replace(/^https:\/\//, '').replace(/\/$/, '')}</ExternalLink>
+              </p>
+              <pre className="license-text">{component.text}</pre>
+            </details>
+          ))}
+        </section>
+      ))}
+    </Modal>
   )
 }

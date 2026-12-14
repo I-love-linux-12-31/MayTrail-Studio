@@ -20,7 +20,11 @@ export interface TileLayerDef {
   ext: 'png' | 'jpg'
   minZoom: number
   maxZoom: number
-  /** Источник данных в углу карты (Leaflet attribution). */
+  /**
+   * Источник данных в углу карты (Leaflet attribution). Название — ссылка на
+   * сайт поставщика, как требуют условия использования; основной процесс
+   * открывает её в системном браузере.
+   */
   attribution: string
 }
 
@@ -48,7 +52,7 @@ export const TILE_LAYER_DEFS: readonly TileLayerDef[] = [
     ext: 'jpg',
     minZoom: 0,
     maxZoom: 20,
-    attribution: 'Изображения &copy; Google'
+    attribution: 'Изображения &copy; <a href="https://www.google.com/maps">Google</a>'
   },
   {
     id: 'yandex_sat',
@@ -59,7 +63,7 @@ export const TILE_LAYER_DEFS: readonly TileLayerDef[] = [
     ext: 'jpg',
     minZoom: 0,
     maxZoom: 20,
-    attribution: '&copy; Яндекс.Карты'
+    attribution: '&copy; <a href="https://yandex.ru/maps">Яндекс Карты</a>'
   }
 ]
 

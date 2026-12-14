@@ -1,10 +1,16 @@
 // Форматирование чисел, длин, времени и дат для интерфейса (русская локаль).
 
 const NUMBER_1 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const NUMBER_3 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 
-/** Километры с одним знаком после запятой: 32 400 м → «32,4». */
+/** Километры с одним знаком после запятой: 32 400 м → «32,4». Покрытия, узлы. */
 export function formatKm(meters: number): string {
   return NUMBER_1.format(meters / 1000)
+}
+
+/** Длина маршрута и участков (варианта, архивного трека) — до метра: 32 418 м → «32,418». */
+export function formatRouteKm(meters: number): string {
+  return NUMBER_3.format(meters / 1000)
 }
 
 /** Время в пути: часы → «7:27». */

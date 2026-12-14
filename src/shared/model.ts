@@ -54,6 +54,8 @@ export interface Route {
   year: number
   isArchive: boolean
   doNotSnap: boolean
+  /** Когда архивный трек выровнен (ФТ-10); null — не выровнен. */
+  alignedAt: string | null
   createdAt: string
   updatedAt: string
 }

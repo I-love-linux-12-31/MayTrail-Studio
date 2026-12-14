@@ -2,7 +2,7 @@
   "name": "maytrail-studio",
   "productName": "MayTrail Studio",
   "desktopName": "maytrail-studio.desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Приложение для разработки маршрутов «Майской прогулки»",
   "license": "BSD-3-Clause",
   "author": "MayTrail Studio Team",
@@ -28,7 +28,8 @@
     "dist:win:ia32": "npm run build && electron-builder --win --ia32",
     "dist:linux": "npm run build && electron-builder --linux --x64",
     "dist:linux:rpm": "npm run build && electron-builder --linux rpm --x64",
-    "dist:dir": "npm run build && electron-builder --dir"
+    "dist:dir": "npm run build && electron-builder --dir",
+    "licenses": "node scripts/third-party-licenses.mjs"
   },
   "dependencies": {
     "better-sqlite3": "9.6.0"

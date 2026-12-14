@@ -207,7 +207,12 @@ const MIGRATIONS: readonly string[] = [
   // выбор не сделан (password_hash IS NULL, password_disabled = 0), запуск
   // начинается с экрана A1. Заданный пароль важнее флага. Флаг относится к
   // компьютеру, как и сам пароль: копия его не переносит.
-  `ALTER TABLE settings ADD COLUMN password_disabled INTEGER NOT NULL DEFAULT 0;`
+  `ALTER TABLE settings ADD COLUMN password_disabled INTEGER NOT NULL DEFAULT 0;`,
+  // --- Выравнивание архивного трека (ФТ-10, макет R1) ----------------------------
+  // aligned_at — когда трек выровнен: в сравнении сохранены сдвиг, правка точек
+  // или притягивание, либо пользователь отметил трек вручную. NULL — не выровнен.
+  // Фильтр «Выровнены» в архиве по годам и подпись трека берутся отсюда.
+  `ALTER TABLE route ADD COLUMN aligned_at TEXT;`
 ]
 
 /** Версия схемы, до которой runMigrations поднимает базу. */

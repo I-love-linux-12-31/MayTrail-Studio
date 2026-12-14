@@ -46,6 +46,8 @@ import { hadSnap, SURFACES, type Surface } from '@shared/model'
 type MoveTarget = { nodeId: number; variantId: number; label: string }
 
 const EDITOR_TOOLS: ToolId[] = ['select', 'line', 'point', 'node', 'split', 'snap', 'move']
+/** Архивный трек в редакторе не делится: «Разделить участок» скрыт. */
+const ARCHIVE_EDITOR_TOOLS = EDITOR_TOOLS.filter(id => id !== 'split')
 
 const NO_SEGMENTS: ReadonlySet<number> = new Set()
 
@@ -851,7 +853,7 @@ export function EditorScreen({ routeId }: { routeId: number }) {
 
         <div className="map-top-center">
           <MapToolbar magneticLine={magnetic} onToggleTrailSnap={canToggleTrailSnap ? () => setMagneticLine(value => !value) : undefined}
-            tools={EDITOR_TOOLS}
+            tools={details?.route.isArchive ? ARCHIVE_EDITOR_TOOLS : EDITOR_TOOLS}
             snapDisabledReason={snapDisabledReason}
             active={tool}
             onSelect={chooseTool}

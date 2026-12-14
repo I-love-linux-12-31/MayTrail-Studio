@@ -5,7 +5,7 @@ import type { Route } from '@shared/model'
 import type { VariantLayer } from '../../components/MapLayers'
 import { useToasts } from '../../components/Toasts'
 import { Button, Callout, LineSwatch, Modal, StatusPill } from '../../components/ui'
-import { describeError, formatKm, plural } from '../../lib/format'
+import { describeError, formatRouteKm, plural } from '../../lib/format'
 
 const FORMATS: { id: RouteExportFormat; title: string; hint: string }[] = [
   { id: 'gpx', title: 'GPX', hint: 'навигаторы, QGIS' },
@@ -120,7 +120,7 @@ export function ExportDialog({ route, variants, initialVariantIds, onClose }: Ex
                   <span className="variant-row__letter">{layer.stats.letter}</span>
                   <span className="check-list__name">{layer.stats.title}</span>
                   <StatusPill status={layer.stats.variant.status} />
-                  <span className="mono check-list__value">{formatKm(layer.stats.lengthM)} км</span>
+                  <span className="mono check-list__value">{formatRouteKm(layer.stats.lengthM)} км</span>
                 </label>
               ))}
             </div>

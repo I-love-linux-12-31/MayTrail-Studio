@@ -333,6 +333,10 @@
   color: var(--warn-text);
 }
 
+.archive-track__state--done {
+  color: var(--faint);
+}
+
 /* --- Формы диалогов ----------------------------------------------------------- */
 
 .form-stack {

@@ -5,8 +5,9 @@ import { ActionDialog } from '../../components/ActionDialog'
 import type { Route } from '@shared/model'
 import { Icon } from '../../components/Icon'
 import { Menu, useMenu, type MenuEntry } from '../../components/Menu'
+import { useToasts } from '../../components/Toasts'
 import { Button, EmptyState, IconButton, Logo } from '../../components/ui'
-import { describeError, formatKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
+import { describeError, formatRouteKm, formatUpdatedAt, plural, variantLetter } from '../../lib/format'
 import { backupAgeText, backupState } from '../../lib/backup'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { ArchivePanel } from './ArchivePanel'
@@ -20,6 +21,7 @@ import { useRouteExport } from './useRouteExport'
 export function RoutesScreen() {
   const workspace = useWorkspace()
   const exportRoute = useRouteExport()
+  const toasts = useToasts()
   const menu = useMenu()
   const [summaries, setSummaries] = useState<RouteSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -195,6 +197,10 @@ export function RoutesScreen() {
           onDelete={({ route }) => setAction({ kind: 'delete', route })}
           onCompare={compareArchive}
           onExport={routeId => void exportRoute(routeId)}
+          onAligned={(track, aligned) => {
+            window.maytrail.manageRoute(track.route.id, { kind: 'aligned', value: aligned })
+              .then(load, (reason: unknown) => toasts.show({ kind: 'error', text: describeError(reason) }))
+          }}
         />
       </div>
 
@@ -274,7 +280,7 @@ function RouteRow({ summary, selected, onSelect, onOpen, onKeyDown, onContextMen
       <td className="mono">{variants.length === 0 ? '—' : `${variants.length} · ${letters}`}</td>
       <td className="mono">
         {approved !== undefined ? (
-          `${variantLetter(approvedIndex)} · ${formatKm(approved.lengthM)} км`
+          `${variantLetter(approvedIndex)} · ${formatRouteKm(approved.lengthM)} км`
         ) : (
           <span className="muted">— не выбран</span>
         )}

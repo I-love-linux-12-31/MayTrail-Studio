@@ -3,7 +3,7 @@ import { Icon } from '../../components/Icon'
 import type { VariantLayer } from '../../components/MapLayers'
 import { useToasts } from '../../components/Toasts'
 import { Button, IconButton, LineSwatch } from '../../components/ui'
-import { formatDuration, formatKm, formatSpeed } from '../../lib/format'
+import { formatDuration, formatKm, formatRouteKm, formatSpeed } from '../../lib/format'
 import { SURFACE_SHORT, SURFACE_TITLE, hoursFor, type Speeds, type VariantStats } from '@shared/routeStats'
 import { SurfaceBar } from './EditorSidebar'
 
@@ -87,7 +87,7 @@ function VariantStatsView({ stats, speeds, onEditSpeeds }: { stats: VariantStats
   return (
     <>
       <div className="metric-row metric-row--four">
-        <Metric label="Длина" value={`${formatKm(stats.lengthM)} км`} />
+        <Metric label="Длина" value={`${formatRouteKm(stats.lengthM)} км`} />
         <Metric label="В пути" value={formatDuration(stats.hours)} />
         <Metric label="Узлов" value={String(intermediateNodes)} />
         <Metric label="Участков" value={String(stats.segments.length)} />
@@ -159,7 +159,7 @@ function VariantStatsView({ stats, speeds, onEditSpeeds }: { stats: VariantStats
 function CompareView({ variants, differences, onToggle }: { variants: VariantLayer[]; differences: boolean; onToggle: () => void }) {
   const toasts = useToasts()
   const rows: { label: string; values: string[]; warn?: (index: number) => boolean }[] = [
-    { label: 'Длина, км', values: variants.map(layer => formatKm(layer.stats.lengthM)) },
+    { label: 'Длина, км', values: variants.map(layer => formatRouteKm(layer.stats.lengthM)) },
     { label: 'Время в пути', values: variants.map(layer => formatDuration(layer.stats.hours)) },
     ...SURFACES.map(surface => ({
       label: `${SURFACE_TITLE[surface]}, км`,

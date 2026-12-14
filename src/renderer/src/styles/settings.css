@@ -423,3 +423,231 @@
   margin-top: 10px;
 }
 
+
+/* --- О программе: источники данных и лицензия -------------------------------- */
+
+.about-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 560px;
+}
+
+.external-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+.external-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.license-text {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+/* --- Сторонние компоненты ------------------------------------------------------ */
+
+.third-party + .third-party {
+  margin-top: 16px;
+}
+
+.third-party__title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.third-party__note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.third-party__item {
+  border-bottom: 1px solid var(--border);
+}
+
+.third-party__summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.third-party__name {
+  font-weight: 500;
+}
+
+.third-party__version {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.third-party__license {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.third-party__site {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.third-party__item .license-text {
+  max-height: 260px;
+  margin-bottom: 10px;
+  overflow: auto;
+}
+
+/* --- Руководство пользователя ---------------------------------------------------- */
+
+.user-guide {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.user-guide__toc {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+}
+
+.user-guide__toc-item {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.user-guide__toc-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.user-guide__toc-item--active {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.user-guide__content {
+  max-width: 680px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.user-guide__h2,
+.user-guide__h3 {
+  color: var(--text);
+  scroll-margin-top: 4px;
+}
+
+.user-guide__h2 {
+  margin: 22px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.user-guide__h2:first-child {
+  margin-top: 0;
+}
+
+.user-guide__h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.user-guide__p {
+  margin: 0 0 8px;
+}
+
+.user-guide__list {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.user-guide__list li + li {
+  margin-top: 3px;
+}
+
+.user-guide__callout {
+  margin: 4px 0 12px;
+}
+
+.user-guide__callout .callout {
+  font-size: 12.5px;
+}
+
+.user-guide__inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.user-guide__code {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: auto;
+  color: var(--text);
+}
+
+.user-guide__table {
+  width: 100%;
+  margin: 4px 0 14px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.user-guide__table th,
+.user-guide__table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.user-guide__table th {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.user-guide__table td:first-child {
+  width: 34%;
+  color: var(--text);
+}

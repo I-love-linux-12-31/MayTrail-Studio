@@ -39,6 +39,16 @@
   height: 100%;
 }
 
+/* При дробном масштабе окна («Крупный интерфейс», системные 125–150 %) края
+   тайлов попадают между пикселями экрана, и между ними проступают швы.
+   Тайл перекрывает соседа на 1 px — растяжение 0,4 %, на глаз незаметно. */
+@media (min-resolution: 1.05dppx) and (max-resolution: 1.95dppx) {
+  .map-tile img {
+    width: calc(100% + 1px) !important;
+    height: calc(100% + 1px);
+  }
+}
+
 /* Непросмотренный участок без интернета — серый с пометкой (5.3 ТЗ). */
 
 .map-tile--missing {
@@ -482,6 +492,12 @@
 .sidebar-section > .empty-state,
 .sidebar-section > p {
   margin: 0 8px;
+}
+
+/* Ширину задаёт растяжение по секции: width: 100 % вместе с полями выводил
+   список трека за правый край панели. */
+.sidebar-section > .select {
+  width: auto;
 }
 
 .sidebar-section__head {
@@ -1079,8 +1095,17 @@ button.track-segment[aria-pressed="true"] { border-color: var(--line-archive); }
   color: var(--muted);
 }
 
+/* Подвал боковой панели (сравнение): две кнопки в 280 px. Ширина — по надписи;
+   если системный шрифт шире, кнопки переносятся на две строки, а не вылезают
+   за край панели. */
+.editor-sidebar__totals .side-panel__actions {
+  flex-wrap: wrap;
+}
+
 .editor-sidebar__totals .side-panel__actions .btn {
-  flex: 1;
+  flex: 1 1 auto;
+  gap: 4px;
+  padding: 0 8px;
 }
 
 .map-view__canvas--drawing,
