@@ -14,7 +14,8 @@ interface UserGuide {
 function splitGuide(source: string): UserGuide {
   const blocks = parseMarkdown(source)
   let edition = ''
-  if (blocks[0]?.kind === 'heading' && blocks[0].level === 1) {
+  const heading = blocks[0]
+  if (heading?.kind === 'heading' && heading.level === 1) {
     blocks.shift()
     const first = blocks[0]
     if (first?.kind === 'paragraph') {
